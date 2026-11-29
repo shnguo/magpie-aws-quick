@@ -1512,9 +1512,38 @@ test('with client tools, custom_prompt keeps the model on its tools after the fo
     assert.equal(res.status, 200)
     const cp = f.state.userMessages.at(-1).payload.custom_prompt
     assert.ok(cp.includes(PLAIN_TEXT_NOTE))
+    assert.ok(cp.includes(TOOLS_STILL_APPLY), 'a declared writer gets file guidance')
     assert.ok(cp.indexOf(TOOLS_STILL_APPLY) < cp.indexOf(PLAIN_TEXT_NOTE), "tool nudge comes before the formatting note")
   } finally {
     await f.close()
+  }
+})
+
+test('file reminders follow the eligible client functions on a direct connection', async t => {
+  const lookup = 'lookup_card'
+  const { fake, outpostMgr, request } = await startChatFixture(t, { script: p => {
+    const name = p.text.match(/requires the client tool "([^"]+)"/)?.[1]
+    const text = name ? '<tool_call>' + JSON.stringify({ name, arguments: {} }) + '</tool_call>' : 'Understood.'
+    return [{ type: 'message_complete', payload: { text } }]
+  } })
+  const backend = await outpostMgr.ensure()
+  backend.direct = true
+  const messages = [{ role: 'user', content: 'Check the fixture.' }]
+  for (const [names, choice, read, write] of [
+    [[lookup], 'auto', false, false],
+    [[lookup, 'Read', 'Write'], { type: 'function', function: { name: lookup } }, false, false],
+    [[lookup, 'Read', 'Write'], { type: 'function', function: { name: 'Read' } }, true, false],
+    [['read_file', 'apply_patch'], 'auto', true, true],
+    [['Write'], 'none', false, false],
+  ]) {
+    const tools = names.map(name => ({ type: 'function', function: { name } }))
+    const r = await request({ model: 'smart', messages, tools, tool_choice: choice })
+    assert.equal(r.status, 200)
+    const { custom_prompt, text } = fake.state.userMessages.at(-1).payload
+    assert.equal(custom_prompt.includes('client file reader'), read)
+    assert.equal(custom_prompt.includes(TOOLS_STILL_APPLY), write)
+    assert.match(custom_prompt, /no connected device/)
+    assert.doesNotMatch(text, /on the user's machine/)
   }
 })
 
