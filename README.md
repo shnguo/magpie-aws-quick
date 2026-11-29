@@ -134,7 +134,9 @@ concrete model (`resolved_model_id`/`served_model_id` in `turn_usage`):
 | `fast` | fast | `us.anthropic.claude-haiku-5-5` |
 | `balanced` | balanced | (server-routed) |
 | `smart` | smart | `us.anthropic.claude-opus-5-5` |
-| `advanced` | advanced | (may normalize to smart) |
+| `advanced` | advanced, or smart when Quick confirms the account lacks Advanced | (server-routed) |
+
+The adapter checks Advanced access per account and refreshes a confirmed setting after five minutes. If it selects Smart, the response model is smart in both JSON and streaming. If the setting is unavailable, it attempts Advanced.
 
 The `X-Magpie-Effort` header, body `reasoning_effort` or body `thinking_effort`
 maps to `thinking_effort`: `off/low/medium/high/max`. They're checked in that
@@ -269,11 +271,18 @@ browser or in a private/incognito window, without signing out of the others.
   Inline and fenced Markdown examples of tool calls pass through as text.
   At the end of a completed response, the adapter can recover a valid JSON
   tool call if its closing tag was cut short.
+  Caller-declared search functions such as WebSearch and web_search receive distinct
+  names inside Quick. The client sees its original function name and uses the
+  returned call ID to send the result on the same thread. The adapter starts a fresh thread
+  if a change to the tool list gives a name to a different function.
   A required choice produces an error if Quick completes without the requested
   client call. If Quick invokes a client-declared tool through Quick's own native tool channel, the plugin recognizes the call and
   emits it as a normal `tool_calls` item, stopping the turn before Quick can
   rewrite it as text. Quick's built-in tool results are never mapped to OpenAI
   `tool_calls` (that's its internal process).
+- **Empty replies.** If an ordinary turn ends with only reasoning, notices or
+  whitespace, the adapter returns HTTP 502, or an error event if streaming has
+  already started. Claude Code’s optional prompt suggestions can still be silent.
 - **Images: small ones inline, larger ones uploaded.** Inline images (`data:`
   URLs, Anthropic base64 blocks, images inside tool results) that fit the
   frame go as `user_message.attachments` base64; bigger ones (up to 3 MiB
@@ -311,8 +320,8 @@ browser or in a private/incognito window, without signing out of the others.
   sending that turn. On a reused thread, current tool results share the space
   left after the question and call labels. An individual result can exceed
   16 KiB when it fits. If the adapter shortens the context it sends to Quick,
-  it reports the change in
-  `reasoning_content` for both streaming and buffered responses.
+  it identifies the affected system instructions, earlier messages, current user
+  input or tool results in the reasoning field for streaming and buffered responses.
   When rebuilding a thread after an account switch or an
   expired thread, the adapter reserves room for the latest batch of tool
   results and the arguments that produced each one. A long follow-up can keep

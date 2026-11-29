@@ -111,11 +111,12 @@ function wsEncode(payload, opcode = 2) {
  * @param {boolean} [opts.staleStop=true] emit the stopped turn's terminal-event
  *        tail after stop_generation (real Quick keeps flushing for ~0.3 s)
  */
-export async function startFakeQuick({ script, session, connectError, staleStop = true } = {}) {
+export async function startFakeQuick({ script, settings = () => ({}), session, connectError, staleStop = true } = {}) {
   const state = {
     connections: 0,
     userMessages: [],   // decoded user_message payloads, in order
     sessionConnects: [],
+    settingsRequests: [],
     stopGenerations: [], // decoded stop_generation payloads, in order
     pings: 0,
   }
@@ -205,6 +206,14 @@ export async function startFakeQuick({ script, session, connectError, staleStop 
             setTimeout(() => sendEs({ type: 'text_complete', payload: { text: '', message_id: 'stopped' } }, stid), 30)
             setTimeout(() => sendEs({ type: 'message_complete', payload: { text: '', message_id: 'stopped' } }, stid), 120)
           }
+          return
+        }
+        if (t === 'get_settings') {
+          const req = inner.payload || {}
+          state.settingsRequests.push(req)
+          Promise.resolve(settings(req)).then(reply => {
+            if (reply) sendEs({ type: 'settings', payload: { settingsRequestId: req.settingsRequestId, ...reply } })
+          })
           return
         }
         if (t === 'user_message') {

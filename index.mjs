@@ -103,14 +103,17 @@ function headerOf(input, init, name) {
   }
 }
 
-/** Stable per-account identity for thread-reuse scoping (hashed, never stored raw). */
-async function identityFor(outpost, fallback) {
-  try {
-    const s = await outpost.session()
-    const who = [s?.provider, s?.aws_account_id, s?.actor_arn, s?.tenant_url].filter(Boolean).join(':')
-    if (who) return `${fallback}|${who}`
-  } catch {}
-  return fallback
+/** Keep the persisted thread scope compatible and isolate account settings for anonymous connections. */
+async function identitiesFor(outpost, key) {
+  let session
+  try { session = await outpost.session() } catch {}
+  const who = [session?.provider, session?.aws_account_id, session?.actor_arn, session?.tenant_url].filter(Boolean).join(':')
+  const prefix = key || 'aws-quick'
+  const identity = who ? prefix + '|' + who : prefix
+  // Local sign-ins share a provider key. A tenant or AWS account can also
+  // cover several users. Only share their settings when the actor is known.
+  const knownAccount = session?.actor_arn || (key && key !== 'aws-quick-local')
+  return { identity, entitlementAccount: knownAccount ? identity : outpost }
 }
 
 function makeFetch(outpostMgr, opts, sessions) {
@@ -137,7 +140,7 @@ function makeFetch(outpostMgr, opts, sessions) {
       const e = outpost.__err
       return new Response(JSON.stringify({ error: { message: e?.message ?? String(e), type: 'api_error', code: 503 } }), { status: 503, headers: { 'content-type': 'application/json' } })
     }
-    const identity = await identityFor(outpost, opts.identityKey || 'aws-quick')
+    const identities = await identitiesFor(outpost, opts.identityKey)
     // magpie stamps every request of a chat session with x-magpie-session;
     // other agents (pi) send their own affinity headers. Captured for the
     // session-keyed thread-reuse fallback.
@@ -148,7 +151,7 @@ function makeFetch(outpostMgr, opts, sessions) {
       body,
       outpostMgr,
       sessions,
-      options: { ...opts, identity, sessionKey, callerAgent: headerOf(input, init, 'x-magpie-caller-agent') },
+      options: { ...opts, ...identities, sessionKey, callerAgent: headerOf(input, init, 'x-magpie-caller-agent') },
       effortHeader: headerOf(input, init, 'x-magpie-effort'),
       signal: init?.signal ?? (input instanceof Request ? input.signal : undefined),
     })

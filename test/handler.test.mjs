@@ -1581,7 +1581,7 @@ test('<sources> citations are stripped; a broken <tool_call> is reported and res
     await r2.json()
     const up2 = f.state.userMessages.at(-1)
     assert.equal(up2.threadId, f.state.userMessages.at(-2).threadId, 'reused thread')
-    assert.match(up2.payload.text, /previous <tool_call> for Bash was not valid JSON, so the client never ran it/)
+    assert.match(up2.payload.text, /previous tool call for Bash was not valid JSON, so the client never ran it/)
     assert.ok(up2.payload.text.indexOf('[Note:') < up2.payload.text.indexOf('No such tool available'), 'note precedes the placeholder error')
   } finally {
     await f.close()
