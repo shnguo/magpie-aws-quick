@@ -137,3 +137,20 @@ Six authenticated requests went through the fork’s provider on one account at 
 All four Smart turns reported us.anthropic.claude-sonnet-5 in both model-usage fields. Each refusal arrived as ordinary assistant text followed by completion, with zero native tool starts, guardrail-block events or upstream errors. A fresh thread and the same reported model produced both outcomes. The frames establish where the refusal occurred. The provider’s internal reason for choosing differently is unknown. [Upstream mode comparison](https://github.com/httpdone/magpie-aws-quick/issues/25#issuecomment-7241742601) · [Additional client comparisons](https://github.com/httpdone/magpie-aws-quick/issues/25#issuecomment-7249525341)
 
 The repeated “unfinished tool call” warning reported on 0.1.14 has a separate cause. In an offline replay of the first paragraph of a live refusal, the older parser interpreted a quoted opening tag as a truncated call and returned the invalid-call placeholder. The current fork returned the paragraph intact. Both versions still recognized a genuine incomplete call in the control. [Reported retry loop](https://github.com/httpdone/magpie-aws-quick/issues/25#issuecomment-7243083171) · [0.1.14 parser](https://github.com/httpdone/magpie-aws-quick/blob/426e40a4cc2bfbd19e2d16bd8171db88d3408ae7/lib/tools.mjs#L173-L248) · [Fork parser](https://github.com/shnguo/magpie-aws-quick/blob/21ed7709b9c24b3c18ed7517cb9a4c56fc26525e/lib/tools.mjs#L429-L469)
+
+## 2026-11-29
+
+### Issue #25 · Fresh-thread test of Smart client tool calls
+
+Discard the proposed file-instruction change as a fix for Smart refusals. The baseline described reading and writing local files even when the caller offered only lookup_card. The candidate limited those reminders to eligible file tools and identified the calling application as the executor. It passed all 338 tests on Node 22.23.4, 24.22.3 and 26.9.0. [Tested baseline](https://github.com/shnguo/magpie-aws-quick/commit/5049adbb22492816bf5c5a82a8be635a032f781d) · [Experimental change and regression test](https://github.com/shnguo/magpie-aws-quick/commit/e549498c659d8bf6e5a5689627660f1680416be9) · [Upstream issue](https://github.com/httpdone/magpie-aws-quick/issues/25)
+
+Sixteen fresh Smart threads on the same OAuth account received the November 28 lookup_card question and schema. Each pair used the same request body, and we alternated which build went first. A successful first turn had to return exactly one call to lookup_card with card_id equal to R-18.
+
+| Tool choice | Baseline | Candidate |
+| --- | --- | --- |
+| Automatic | 1 valid call in 6 | 0 valid calls in 6 |
+| Required lookup_card | 0 valid calls in 2 | 0 valid calls in 2 |
+
+The successful baseline thread returned the exact random verification code supplied in its tool result. Smart's refusals described the function as absent from its available tools. Automatic choice returned refusal text. Required choice returned HTTP 502 when the function was missing. These trials gave no reason to merge the candidate.
+
+A separate native-connector test used the desktop profile. Quick 1.2.4759 connected to a temporary read-only MCP server, discovered one lookup_card tool and showed the connector enabled. A local MCP client verified the card result and the rejection of an unknown card. The desktop profile used a different account from the OAuth trials. On a fresh thread the same automatic-choice request returned HTTP 429 for the desktop account’s exhausted monthly quota, before any connector invocation. Live Smart execution through the connector is still unverified. The temporary connector and fixture were removed. [AWS local connector documentation](https://docs.aws.amazon.com/quick/latest/userguide/integrations-connectors.html)
