@@ -122,12 +122,15 @@ test('store persists to disk and a fresh instance resumes entries', async () => 
       ['c'.repeat(64)]: { hash: 'd'.repeat(64), level: 1, chars: 96, guidelines: true },
     }
     const schemaHashes = { ['a'.repeat(64)]: 'e'.repeat(64) }
-    s1.set('k1', { threadId: 'thread-abc', needsToolSpecs: true, toolCoverage: receipt, schemaHashes, callIds: ['call_A'] })
+    s1.set('k1', { threadId: 'thread-abc', needsToolSpecs: true, toolCoverage: receipt, schemaHashes,
+      callIds: ['call_A'], wireTails: { call_A: 'private edit payload' } })
     s1.set('k2', { threadId: 'thread-def' })
     // persist is debounced — wait for the write
     await new Promise((r) => setTimeout(r, 400))
     // Older plugins saved an offset into an incomplete schema alongside the description cursor.
-    const legacy = JSON.parse(readFileSync(file, 'utf8'))
+    const persisted = readFileSync(file, 'utf8')
+    assert.doesNotMatch(persisted, /private edit payload|wireTails/)
+    const legacy = JSON.parse(persisted)
     legacy.entries.k1.toolCoverage['c'.repeat(64)].schemaChars = 4871
     writeFileSync(file, JSON.stringify(legacy))
     const s2 = createSessionStore({ file, ttlMs: 60_000 })
