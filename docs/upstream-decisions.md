@@ -120,3 +120,20 @@ All 327 tests passed on Node 22.23.4, 24.22.3 and 26.9.0, including 24 new regre
 Authenticated tests used the worktree adapter with a Quick Lite trial account. Quick reported that Advanced was disabled. An Advanced request returned the requested verification text with smart as its response model. Quick called the client’s offline WebSearch fixture with both automatic and forced tool choice. Each follow-up reused its original Smart thread and streamed the exact random code supplied in the corresponding tool result. A separate first-turn request with oversized system instructions reported instruction clipping and answered 17 + 25 correctly. An oversized-history request identified the history clipping but missed the requested exact-answer format.
 
 Smart declined other synthetic tool requests during testing. A forced call it declined produced HTTP 502, and an optional ordinary lookup ended in a text response. Issue #25 remains open while the cause of that variation is investigated. [Upstream issue #25](https://github.com/httpdone/magpie-aws-quick/issues/25)
+
+### Issue #25 · Smart client tool refusals · 2026-11-28
+
+Keep #25 open. Smart sometimes declines the adapter’s text convention for calling a client function. The fork sends the function name, schema and calling instructions in the Quick user message. The application executes the function if Quick emits a call. Quick’s own tools are registered separately. [Adapter protocol](https://github.com/shnguo/magpie-aws-quick/blob/21ed7709b9c24b3c18ed7517cb9a4c56fc26525e/PROTOCOL.md#L200-L216) · [Upstream issue](https://github.com/httpdone/magpie-aws-quick/issues/25)
+
+Six authenticated requests went through the fork’s provider on one account at 21ed770. Each used a fresh thread, one user message and one offline function named lookup_card. The five automatic-choice requests sent identical catalog, question and instruction text. Every outgoing request included the expected schema. We compared Quick’s visible response before parsing with the response returned to the client.
+
+| Mode and tool choice | Observed result |
+| --- | --- |
+| Smart, automatic | One valid call with card R-18. Two ordinary HTTP 200 completions said the function was outside Quick’s available tools. The client received both refusals verbatim. |
+| Balanced, automatic | One valid call with card R-18. |
+| Fast, automatic | One valid call with card R-18. |
+| Smart, required | Quick completed with refusal text. The adapter returned HTTP 502 because the requested call was missing. [Required-call handling](https://github.com/shnguo/magpie-aws-quick/blob/21ed7709b9c24b3c18ed7517cb9a4c56fc26525e/lib/handler.mjs#L710-L717) |
+
+All four Smart turns reported us.anthropic.claude-sonnet-5 in both model-usage fields. Each refusal arrived as ordinary assistant text followed by completion, with zero native tool starts, guardrail-block events or upstream errors. A fresh thread and the same reported model produced both outcomes. The frames establish where the refusal occurred. The provider’s internal reason for choosing differently is unknown. [Upstream mode comparison](https://github.com/httpdone/magpie-aws-quick/issues/25#issuecomment-7241742601) · [Additional client comparisons](https://github.com/httpdone/magpie-aws-quick/issues/25#issuecomment-7249525341)
+
+The repeated “unfinished tool call” warning reported on 0.1.14 has a separate cause. In an offline replay of the first paragraph of a live refusal, the older parser interpreted a quoted opening tag as a truncated call and returned the invalid-call placeholder. The current fork returned the paragraph intact. Both versions still recognized a genuine incomplete call in the control. [Reported retry loop](https://github.com/httpdone/magpie-aws-quick/issues/25#issuecomment-7243083171) · [0.1.14 parser](https://github.com/httpdone/magpie-aws-quick/blob/426e40a4cc2bfbd19e2d16bd8171db88d3408ae7/lib/tools.mjs#L173-L248) · [Fork parser](https://github.com/shnguo/magpie-aws-quick/blob/21ed7709b9c24b3c18ed7517cb9a4c56fc26525e/lib/tools.mjs#L429-L469)
