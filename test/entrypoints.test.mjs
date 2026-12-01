@@ -80,6 +80,50 @@ test('plugin fetch cancels a running Quick turn when the Request signal aborts',
   assert.equal(fake.state.userMessages.length, 1)
 })
 
+test('plugin fetch selects a private Claude agent by signed-in actor and isolates its Quick thread', async t => {
+  const { outpostMgr, sessions, fake } = await startChatFixture(t)
+  const outpost = await outpostMgr.ensure()
+  const session = outpost.session
+  let actor = 'actor-one'
+  outpost.session = async () => ({ ...await session(), actor_arn: actor })
+  const options = { claudeChatAgentIds: { 'actor-one': 'agent-one', 'actor-two': 'agent-two' } }
+  const quick = _internal.makeFetch(outpostMgr, options, sessions)
+  const opening = { role: 'user', content: 'Which project is open?' }
+
+  async function send(caller, messages = [opening]) {
+    const headers = { 'x-magpie-session': 'same-project' }
+    if (caller) headers['x-magpie-caller-agent'] = caller
+    const response = await quick('http://quick.test/v1/chat/completions', {
+      method: 'POST', headers, body: JSON.stringify({ messages }),
+    })
+    assert.equal(response.status, 200)
+    const reply = (await response.json()).choices[0].message
+    return { ...fake.state.userMessages.at(-1), reply }
+  }
+
+  const first = await send('claude-desktop')
+  assert.equal(first.payload.chat_agent_id, 'agent-one')
+  const followup = [opening, first.reply, { role: 'user', content: 'Continue.' }]
+  assert.equal((await send('claude', followup)).threadId, first.threadId)
+  options.claudeChatAgentIds[actor] = 'replacement'
+  const changed = await send('claude-desktop', followup)
+  assert.equal(changed.payload.chat_agent_id, 'replacement')
+  assert.notEqual(changed.threadId, first.threadId)
+
+  const otherCaller = await send('codex', followup)
+  assert.equal(otherCaller.payload.chat_agent_id, undefined)
+  assert.notEqual(otherCaller.threadId, changed.threadId)
+  actor = 'actor-two'
+  assert.equal((await send('claude')).payload.chat_agent_id, 'agent-two')
+  options.chatAgentId = 'provider-default'
+  assert.equal((await send()).payload.chat_agent_id, 'provider-default')
+  actor = 'unconfigured-actor'
+  assert.equal((await send('claude')).payload.chat_agent_id, 'provider-default')
+  actor = undefined
+  delete options.chatAgentId
+  assert.equal((await send('claude-desktop')).payload.chat_agent_id, undefined)
+})
+
 test('plugin fetch sends high, xhigh, max and ultra to Quick as thinking_effort', async t => {
   const { outpostMgr, sessions, fake } = await startChatFixture(t)
   const quick = _internal.makeFetch(outpostMgr, { idleTimeoutMs: 1500 }, sessions)

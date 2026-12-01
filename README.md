@@ -214,8 +214,9 @@ entitlements and estimates the monthly reset at the start of the next month.
 
 ### Options
 
-A few plugin options tune request handling (`magpie plugin options aws-quick '{…}'`):
+A few plugin options tune request handling (`magpie plugin options magpie-aws-quick '{…}'`):
 
+- Map each signed-in Quick user’s actor ARN to its published agent ID with **claudeChatAgentIds**. Claude Code and Claude Desktop use the matching agent for chat. Each agent uses a separate Quick thread. Other callers, unmapped accounts, and permission reviews use the existing provider default.
 - `headerWaitMs` (default `10000`): streaming requests return response headers
   after Quick's first output **or** this long, whichever comes first — Quick
   can sit silent while its own tools run, and gateways cap how long they wait

@@ -55,7 +55,10 @@ test('a review that fits preserves every policy and evidence block, user roles a
     const body = reviewBody(system, [{ type: 'text', text: evidence }, { type: 'text', text: longEvidence }])
     body.messages.splice(1, 0, { role: 'developer', content: developer })
     for (let n = 0; n < 2; n++) {
-      const r = await handleChatCompletions({ body, outpostMgr, sessions, options: { sessionKey: 'same-session' } })
+      const r = await handleChatCompletions({ body, outpostMgr, sessions, options: {
+        sessionKey: 'same-session', callerAgent: 'claude-desktop', actorArn: 'reviewer',
+        claudeChatAgentIds: { reviewer: 'personal-agent' },
+      } })
       assert.equal(r.status, 200)
       assert.equal((await r.json()).choices[0].message.content, 'Unstructured upstream reply')
     }
@@ -65,6 +68,7 @@ test('a review that fits preserves every policy and evidence block, user roles a
     assert.ok(!a.payload.text.includes(developer))
     assert.equal(a.payload.text, evidence + '\n' + longEvidence)
     assert.equal(a.payload.web_search_enabled, false)
+    assert.equal(a.payload.chat_agent_id, undefined)
     assert.doesNotMatch(a.payload.custom_prompt, /Quick UI/)
   } finally { await f.close() }
 })

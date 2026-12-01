@@ -18,7 +18,8 @@
  *      `quickwork-agent --outpost-only` and reuses its sign-in via
  *      /auth/sncs-session. Needs the desktop app installed + signed in.
  *
- * Options (magpie plugin options aws-quick '{…}'), all optional:
+ * Options (magpie plugin options magpie-aws-quick '{…}'), all optional:
+ *   claudeChatAgentIds  private Quick chat agent ID by Quick actor ARN for Claude Code
  *   agentPath    explicit path to quickwork-agent(.exe)
  *   agentZip     explicit path to the app's resources/agent.zip (extracted on demand)
  *   userDataDir  app userData dir to probe for an already-extracted agent/
@@ -113,7 +114,7 @@ async function identitiesFor(outpost, key) {
   // Local sign-ins share a provider key. A tenant or AWS account can also
   // cover several users. Only share their settings when the actor is known.
   const knownAccount = session?.actor_arn || (key && key !== 'aws-quick-local')
-  return { identity, entitlementAccount: knownAccount ? identity : outpost }
+  return { identity, entitlementAccount: knownAccount ? identity : outpost, actorArn: session?.actor_arn }
 }
 
 function makeFetch(outpostMgr, opts, sessions) {
