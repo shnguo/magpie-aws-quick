@@ -15,6 +15,13 @@ const block = value => '<tool_call>' + JSON.stringify(value) + '</tool_call>'
 const textEvent = delta => ({ type: 'text_delta', payload: { delta } })
 const complete = { type: 'message_complete', payload: {} }
 
+const cardTool = { type: 'function', function: { name: 'lookup_card', parameters: {
+  type: 'object', properties: { card_id: { type: 'string' } }, required: ['card_id'],
+} } }
+const cardArgs = { card_id: 'R-18' }
+const cardQuestion = { role: 'user', content: 'Look up card R-18 and tell me its title.' }
+const cardCall = name => block({ name, arguments: cardArgs })
+
 async function readSse(response) {
   assert.equal(response.status, 200)
   assert.match(response.headers.get('content-type'), /text\/event-stream/)
@@ -22,6 +29,101 @@ async function readSse(response) {
   assert.equal(lines.pop(), 'data: [DONE]')
   return lines.map(line => JSON.parse(line.slice('data: '.length)))
 }
+
+for (const stream of [false, true]) {
+  test((stream ? 'SSE' : 'JSON') + ' dispatches mixed-case lookup_card and consumes its result on the same Smart thread', async t => {
+    const { request, fake } = await startChatFixture(t, { script: p => p.text.endsWith('Sample.')
+      ? [textEvent('Card title: Sample.'), complete]
+      : [textEvent(cardCall('Lookup_Card').slice(0, 21)), textEvent(cardCall('Lookup_Card').slice(21)), complete] })
+    for (const tool_choice of ['auto', 'required', { type: 'function', function: { name: 'lookup_card' } }]) {
+      const response = await request({ model: 'smart', messages: [cardQuestion], tools: [cardTool], tool_choice, stream })
+      assert.equal(response.status, 200)
+      const choices = stream ? (await readSse(response)).flatMap(e => e.choices) : (await response.json()).choices
+      assert.equal(choices.at(-1).finish_reason, 'tool_calls')
+      const calls = choices.flatMap(c => (c.delta ?? c.message).tool_calls ?? [])
+      assert.deepEqual(calls.map(c => c.function.name), ['lookup_card'])
+      assert.deepEqual(JSON.parse(calls[0].function.arguments), cardArgs)
+      const follow = await request({ model: 'smart', tools: [cardTool], messages: [
+        cardQuestion, { role: 'assistant', content: '', tool_calls: calls },
+        { role: 'tool', tool_call_id: calls[0].id, content: 'Sample.' },
+      ] })
+      assert.equal((await follow.json()).choices[0].message.content, 'Card title: Sample.')
+      const [first, second] = fake.state.userMessages.slice(-2)
+      assert.equal(second.threadId, first.threadId)
+      assert.match(second.payload.text, /\[call #1: lookup_card\]\nSample\./)
+    }
+    assert.equal(new Set(fake.state.userMessages.map(m => m.threadId)).size, 3)
+  })
+}
+
+test('case collisions keep exact tool names and never dispatch an ambiguous reply in either declaration order', async t => {
+  let name
+  const { request } = await startChatFixture(t, { script: () => [textEvent(cardCall(name)), complete] })
+  for (const names of [['lookup_card', 'LOOKUP_CARD'], ['LOOKUP_CARD', 'lookup_card']]) {
+    const send = tool_choice => request({ messages: [cardQuestion], tools: names.map(name => ({ name })), tool_choice })
+    for (name of names) {
+      const reply = await (await send('required')).json()
+      assert.deepEqual(reply.choices[0].message.tool_calls.map(c => c.function.name), [name])
+    }
+    name = 'Lookup_Card'
+    for (const choice of ['auto', 'required']) {
+      const response = await send(choice)
+      assert.equal(response.status, 502)
+      assert.match((await response.json()).error.message, /ambiguous.*Lookup_Card/i)
+    }
+    const forced = await (await send({ type: 'tool', name: 'lookup_card' })).json()
+    assert.deepEqual(forced.choices[0].message.tool_calls.map(c => c.function.name), ['lookup_card'])
+  }
+})
+
+test('native events use eligible wire names and leave ambiguous or built-in search events with Quick', async t => {
+  let eventName
+  const { request } = await startChatFixture(t, { script: () => [
+    { type: 'tool_arguments', payload: { tool_id: 'one', tool_name: eventName, arguments: cardArgs } },
+    { type: 'tool_result', payload: { tool_id: 'one' } }, textEvent('Quick completed.'), complete,
+  ] })
+  for (const [names, incoming, expected] of [
+    [['lookup_card', 'LOOKUP_CARD'], 'Lookup_Card', null],
+    [['LOOKUP_CARD', 'lookup_card'], 'Lookup_Card', null],
+    [['lookup_card', 'LOOKUP_CARD'], 'LOOKUP_CARD', 'LOOKUP_CARD'],
+    [['lookup_card'], 'Lookup_Card', 'lookup_card'],
+    [['web_search'], 'WEB_SEARCH', null],
+    [['web_search'], 'CLIENT_WEB_SEARCH', 'web_search'],
+  ]) {
+    eventName = incoming
+    const response = await request({ messages: [cardQuestion], tools: names.map(name => ({ name })) })
+    const message = (await response.json()).choices[0].message
+    if (expected) assert.deepEqual(message.tool_calls.map(c => c.function.name), [expected])
+    else {
+      assert.equal(message.tool_calls, undefined)
+      assert.equal(message.content, 'Quick completed.')
+    }
+  }
+})
+
+test('text calls recognize both the client search name and its wire alias', async t => {
+  let name
+  const { request } = await startChatFixture(t, { script: () => [textEvent(cardCall(name)), complete] })
+  for (name of ['WebSearch', 'webSearch', 'CLIENT_WEBSEARCH']) {
+    const response = await request({ messages: [cardQuestion], tools: [{ name: 'WebSearch' }], tool_choice: 'required' })
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json()).choices[0].message.tool_calls.map(c => c.function.name), ['WebSearch'])
+  }
+})
+
+test('a confirmed replay from an older mixed-case tool response does not dispatch the completed lookup again', async t => {
+  const original = cardCall('Lookup_Card')
+  const acknowledged = { id: 'card1', function: { name: 'Lookup_Card', arguments: JSON.stringify(cardArgs) } }
+  const messages = [cardQuestion, { role: 'assistant', tool_calls: [acknowledged] },
+    { role: 'tool', tool_call_id: acknowledged.id, content: 'Sample.' }]
+  const { request } = await startChatFixture(t, { script: () => [
+    textEvent(original.slice(original.indexOf('R-18'))), textEvent(cardCall('LOOKUP_CARD')), textEvent('Sample.'), complete,
+  ] })
+  const response = await request({ messages, tools: [cardTool] })
+  const message = (await response.json()).choices[0].message
+  assert.equal(message.content, 'Sample.')
+  assert.equal(message.tool_calls, undefined)
+})
 
 test('parallel streamed calls keep their arguments and associate reversed results on reuse and replay', async t => {
   const firstArgs = { key: 'north "A" </tool_call>' }, secondArgs = { key: '南🌱' }

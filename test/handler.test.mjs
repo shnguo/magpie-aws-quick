@@ -1489,6 +1489,43 @@ test('direct backend with a device id sends it as outpostId on the socket and th
   }
 })
 
+test('Fast direct file guidance follows the tools eligible on this turn', async t => {
+  const { fake, outpostMgr, request } = await startChatFixture(t, { script: p => {
+    const forced = p.text.match(/requires the client tool "([^"]+)"/)?.[1]
+    const text = forced ? '<tool_call>' + JSON.stringify({ name: forced, arguments: {} }) + '</tool_call>' : 'Ready.'
+    return [{ type: 'message_complete', payload: { text } }]
+  } })
+  const backend = await outpostMgr.ensure()
+  const question = 'Check the local project.'
+  const reminder = /built-in file_read, ripgrep, fdfind and folder_list cannot see files on the client/
+  for (const [model, direct, names, choice, expected] of [
+    ['fast', true, ['Read', 'lookup_card'], 'auto', true],
+    ['fast', true, ['lookup_card'], 'auto', false],
+    ['fast', true, ['Read', 'lookup_card'], { type: 'tool', name: 'lookup_card' }, false],
+    ['fast', true, ['Read', 'lookup_card'], { type: 'tool', name: 'Read' }, true],
+    ['fast', true, ['Read'], 'none', false],
+    ['fast', true, ['read_file'], 'auto', true],
+    ['fast', true, ['apply_patch'], 'auto', true],
+    ['fast', true, ['mcp__filesystem__list_directory'], 'auto', true],
+    ['fast', true, ['web_search', 'mcp__github__read_file', 'read_email'], 'auto', false],
+    ['fast', false, ['Read'], 'auto', false],
+    ['balanced', true, ['Read'], 'auto', false],
+    ['smart', true, ['Read'], 'auto', false],
+    ['advanced', true, ['Read'], 'auto', false],
+  ]) {
+    backend.direct = direct
+    const response = await request({ model, messages: [{ role: 'user', content: question }],
+      tools: names.map(name => ({ name })), tool_choice: choice })
+    assert.equal(response.status, 200)
+    await response.text()
+    const { payload } = fake.state.userMessages.at(-1)
+    assert.equal(reminder.test(payload.custom_prompt), expected, JSON.stringify([model, direct, names, choice]))
+    assert.ok(payload.text.endsWith(question))
+    assert.doesNotMatch(payload.text, reminder)
+    if (expected) assert.match(payload.custom_prompt, /use complete tool results already supplied/)
+  }
+})
+
 test('with client tools, custom_prompt keeps the model on its tools after the formatting note', async () => {
   const f = await startFakeQuick({
     script: () => [

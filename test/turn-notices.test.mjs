@@ -11,7 +11,21 @@ const largeMessages = [
   { role: 'system', content: 'S'.repeat(40 * 1024) },
   { role: 'user', content: 'Q'.repeat(30 * 1024) },
 ]
-const truncation = '为适应 Quick 的消息长度限制，已截短系统指令、本轮用户消息。'
+const clippedPrefix = '为适应 Quick 的消息长度限制，已截短'
+
+function instructionLabel(source, payload) {
+  const prompt = payload.custom_prompt
+  const retained = prompt.slice(prompt.indexOf('\n\n') + 2)
+  const parts = retained.split('\n…[middle truncated]…\n')
+  assert.equal(parts.length, 2)
+  assert.ok(source.startsWith(parts[0]) && source.endsWith(parts[1]))
+  const bytes = Buffer.byteLength(source) - parts.reduce((sum, part) => sum + Buffer.byteLength(part), 0)
+  return '系统指令（省略 ' + bytes + ' 字节）'
+}
+
+function largeNotice(frame) {
+  return clippedPrefix + instructionLabel(largeMessages[0].content, frame.payload) + '、本轮用户消息。'
+}
 
 async function readMessage(response, stream) {
   assert.equal(response.status, 200)
@@ -43,12 +57,34 @@ for (const stream of [false, true]) {
     const message = await readMessage(await send(largeMessages), stream)
     assert.equal(message.content, answer)
     assert.deepEqual(message.reasoning_content.split('\n').filter(Boolean), [
-      truncation, '[quick] Preparing the request', 'Thinking.', '[quick] Finished the step',
+      largeNotice(fake.state.userMessages[0]), '[quick] Preparing the request', 'Thinking.', '[quick] Finished the step',
     ])
     await readMessage(await send([...largeMessages, message, { role: 'user', content: 'continue' }]), stream)
     assert.equal(fake.state.userMessages.length, 2)
     assert.equal(fake.state.userMessages[1].threadId, fake.state.userMessages[0].threadId)
     assert.equal(fake.state.userMessages[1].payload.text, 'continue')
+  })
+
+  test(transport + ' reports only the successful stale-thread retry’s omitted UTF-8 instruction bytes', async t => {
+    let attempts = 0
+    const answer = '{"ok":true}'
+    const { request, fake } = await startChatFixture(t, { script: () => ++attempts === 2
+      ? [{ type: 'error', payload: { message: 'thread expired' } }]
+      : [text(answer), complete] })
+    const system = { role: 'system', content: 'BEGIN\n' + '\t"例"\\🌱\n'.repeat(6500) + 'END' }
+    const messages = [system, { role: 'user', content: 'Opening. ' + 'A'.repeat(6000) }]
+    const send = () => request({ messages, stream, response_format: { type: 'json_object' } }).then(r => readMessage(r, stream))
+    const first = await send()
+    messages.push(first, { role: 'user', content: 'Continue.' })
+    const next = await send()
+    const [original, rejected, retry] = fake.state.userMessages
+    assert.equal(original.threadId, rejected.threadId)
+    assert.notEqual(rejected.threadId, retry.threadId)
+    const label = frame => instructionLabel(system.content, frame.payload)
+    assert.notEqual(label(rejected), label(retry))
+    assert.equal(first.reasoning_content.trim(), clippedPrefix + label(original) + '。')
+    assert.equal(next.reasoning_content.trim(), clippedPrefix + label(retry) + '。')
+    assert.equal(next.content, answer)
   })
 
   test(transport + ' reports a malformed tool in reasoning and preserves the placeholder and its follow-up', async t => {
@@ -94,7 +130,7 @@ for (const [code, failure] of [[429, { code: 'usage_limit' }], [502, { message: 
 test('header deadline releases a buffered truncation notice and delivers the pending text once', { timeout: 5000 }, async t => {
   const gate = Promise.withResolvers()
   t.after(gate.resolve)
-  const { request } = await startChatFixture(t, { script: async () => {
+  const { request, fake } = await startChatFixture(t, { script: async () => {
     await gate.promise
     return [text('First.'), text(' Second.'), complete]
   } })
@@ -102,7 +138,7 @@ test('header deadline releases a buffered truncation notice and delivers the pen
   // The notice is available to the client while the model is still silent.
   const reader = response.clone().body.getReader()
   let prefix = ''
-  while (!prefix.includes(truncation)) {
+  while (!prefix.includes(clippedPrefix)) {
     const { value, done } = await reader.read()
     assert.equal(done, false)
     prefix += new TextDecoder().decode(value)
@@ -111,7 +147,7 @@ test('header deadline releases a buffered truncation notice and delivers the pen
   gate.resolve()
   const message = await readMessage(response, true)
   await cancelled
-  assert.equal(message.reasoning_content.trim(), truncation)
+  assert.equal(message.reasoning_content.trim(), largeNotice(fake.state.userMessages[0]))
   assert.equal(message.content, 'First. Second.')
 })
 
@@ -133,6 +169,27 @@ test('a whitespace-only completion fails before streaming headers', async t => {
   assert.equal(r.status, 502)
   assert.match((await r.json()).error.message, /without an answer or a client tool call/)
   assert.equal(sessions.size, 0)
+})
+
+test('extra instruction loss on an internal tool-result continuation is reported for that frame', async t => {
+  const block = '<tool_call>{"name":"lookup_card","arguments":{"card_id":"R-18"}}</tool_call>'
+  const outputs = [block, block.slice(block.indexOf('R-18')), '{"ok":true}']
+  const { request, fake } = await startChatFixture(t, { script: () => [text(outputs.shift()), complete] })
+  const system = 'Ω中🌱'.repeat(10000)
+  const messages = [{ role: 'system', content: system }, { role: 'user', content: 'Look up card R-18.' }]
+  const send = () => request({ messages, tools: [{ name: 'lookup_card' }], stream: true }).then(r => readMessage(r, true))
+  const first = await send()
+  messages.push(first, { role: 'tool', tool_call_id: first.tool_calls[0].id, content: 'OK' })
+  const next = await send()
+  const [, result, continuation] = fake.state.userMessages
+  assert.equal(result.threadId, continuation.threadId)
+  assert.ok(continuation.payload.text.length > result.payload.text.length)
+  assert.deepEqual(next.reasoning_content.trim().split(/\n+/), [
+    clippedPrefix + instructionLabel(system, result.payload) + '。',
+    '继续处理已返回的工具结果时，已截短' + instructionLabel(system, continuation.payload) + '。',
+  ])
+  assert.equal(next.content, '{"ok":true}')
+  assert.deepEqual(next.tool_calls, [])
 })
 
 test('reasoning and usage followed by an empty stream end produce an SSE error and no stop', async t => {
@@ -158,7 +215,8 @@ test('clipping notices identify the system, history and tool-result cases indepe
   ] })
   const check = async (body, what) => {
     const message = await readMessage(await request(body), false)
-    assert.equal(message.reasoning_content.trim(), '为适应 Quick 的消息长度限制，已截短' + what + '。')
+    const label = what === '系统指令' ? instructionLabel(body.messages[0].content, fake.state.userMessages.at(-1).payload) : what
+    assert.equal(message.reasoning_content.trim(), clippedPrefix + label + '。')
     assert.equal(message.content, 'Done.')
   }
   await check({ messages: [{ role: 'system', content: 'x'.repeat(73 * 1024) }, user('Now.')] }, '系统指令')

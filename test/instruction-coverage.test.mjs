@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { UPSTREAM_TEXT_LIMIT } from '../lib/translate.mjs'
+import { capMiddle, escapedBytes, frameBytes, setInstructions, UPSTREAM_TEXT_LIMIT } from '../lib/translate.mjs'
 import { defaultScript } from './helpers/fake-quick.mjs'
 import { startChatFixture } from './helpers/chat-fixture.mjs'
 
@@ -86,7 +86,8 @@ test('escaped multipart instructions survive at the exact wire limit and truncat
   const remaining = UPSTREAM_TEXT_LIMIT - wireBytes(fake.state.userMessages[0].payload) - Buffer.byteLength(end)
   const unitBytes = Buffer.byteLength(JSON.stringify(unit)) - 2
   const exact = probe + unit.repeat(Math.floor(remaining / unitBytes)) + '.'.repeat(remaining % unitBytes) + end
-  await send(request, withPolicy(exact))
+  const full = await send(request, withPolicy(exact))
+  assert.doesNotMatch(full.reasoning_content ?? '', /省略 .* 字节/)
   await send(request, withPolicy(exact + '🌱'.repeat(40)))
 
   const [, fit, over] = fake.state.userMessages
@@ -99,4 +100,28 @@ test('escaped multipart instructions survive at the exact wire limit and truncat
   assert.ok(over.payload.custom_prompt.isWellFormed())
   assert.equal(fit.payload.text, userParts.join('\n'))
   assert.equal(over.payload.text, fit.payload.text)
+})
+
+test('instruction loss counts the original UTF-8 bytes when only a short suffix or nothing fits', () => {
+  const system = '甲'.repeat(20) + '"\\🌱'
+  const base = { text: '' }
+  setInstructions(base, 'probe', 'context')
+  base.custom_prompt = base.custom_prompt.slice(0, -'probe'.length)
+  const spare = UPSTREAM_TEXT_LIMIT - frameBytes('fixture', base)
+  for (const [room, retained] of [[0, ''], [3, ''], [4, '🌱'], [6, '\\🌱']]) {
+    const payload = { text: 'x'.repeat(spare - room) }, stats = {}
+    assert.equal(setInstructions(payload, system, 'context', 'fixture', stats), true)
+    assert.equal(payload.custom_prompt, 'context\n\n' + retained)
+    assert.equal(stats.instructionBytesOmitted, Buffer.byteLength(system) - Buffer.byteLength(retained))
+    assert.ok(frameBytes('fixture', payload) <= UPSTREAM_TEXT_LIMIT)
+  }
+})
+
+test('an emoji that fits exactly at the head is preserved in the encoded frame', () => {
+  const system = '🌱' + 'x'.repeat(45)
+  const marker = '\n…[middle truncated]…\n'
+  let omitted
+  const clipped = capMiddle(system, escapedBytes(marker) + 7, escapedBytes, bytes => { omitted = bytes })
+  assert.equal(clipped, '🌱' + marker + 'xxx')
+  assert.equal(omitted, 42)
 })
