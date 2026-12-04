@@ -2,6 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { textOf, modeFor, effortFor, renderTranscript, renderDelta, byteLen, escapedBytes, capText, UPSTREAM_TEXT_LIMIT, imagesOf, pickImages, MAX_UPLOAD_IMAGE_BYTES, MAX_UPLOADS, MAX_UPLOAD_TOTAL_BYTES } from '../lib/translate.mjs'
 
+test('UTF-8 counts match text encoding for Unicode, controls and string coercions', () => {
+  const encoder = new TextEncoder()
+  for (const value of [null, undefined, 0, false, '', 'ASCII', '航🍋', 'e\u0301', '\uD800', '\uDC00', '🍋\uD800', '\t"\\\n']) {
+    assert.equal(byteLen(value), encoder.encode(String(value ?? '')).length)
+  }
+})
+
 test('textOf handles strings, parts arrays, and junk', () => {
   assert.equal(textOf('hi'), 'hi')
   assert.equal(textOf([{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }]), 'a\nb')

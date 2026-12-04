@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
 import { request as httpRequest } from 'node:http'
 import { _internal } from '../index.mjs'
 import { createProxyServer } from '../bin/serve.mjs'
@@ -43,6 +44,88 @@ test('standalone HTTP preserves instructions and user text split inside UTF-8 ch
   const [{ payload }] = fake.state.userMessages
   assert.ok(payload.custom_prompt.includes(system))
   assert.equal(payload.text, user)
+})
+
+for (const sseKeepaliveMs of [20, 0]) {
+  test('standalone SSE delivers quiet-stream headers and completes with keepalives set to ' + sseKeepaliveMs, { timeout: 5000 }, async t => {
+    const release = Promise.withResolvers()
+    const { outpostMgr, sessions } = await startChatFixture(t, { script: async () => {
+      await release.promise
+      return [{ type: 'text_delta', payload: { delta: 'Sample title.' } }, { type: 'message_complete', payload: {} }]
+    } })
+    const server = createProxyServer({ outpostMgr, sessions, options: { headerWaitMs: 15, sseKeepaliveMs } })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
+    try {
+      const res = await fetch('http://127.0.0.1:' + server.address().port + '/v1/chat/completions', {
+        method: 'POST', body: JSON.stringify({ model: 'smart', stream: true, stream_options: { include_usage: true },
+          messages: [{ role: 'user', content: 'What is the title?' }] }), signal: AbortSignal.timeout(3500),
+      })
+      assert.equal(res.status, 200)
+      assert.match(res.headers.get('content-type'), /text\/event-stream/)
+      const reader = res.body.getReader(), decoder = new TextDecoder()
+      let raw = ''
+      if (sseKeepaliveMs) {
+        while (raw.split(': keepalive\n\n').length < 3) {
+          const { done, value } = await reader.read()
+          assert.equal(done, false)
+          raw += decoder.decode(value, { stream: true })
+        }
+        assert.doesNotMatch(raw, /data:/)
+      } else {
+        await delay(60)
+      }
+      release.resolve()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        raw += decoder.decode(value, { stream: true })
+      }
+      if (!sseKeepaliveMs) assert.doesNotMatch(raw, /^:/m)
+      const data = raw.split('\n\n').filter(event => event.startsWith('data: ')).map(event => event.slice(6))
+      assert.equal(data.pop(), '[DONE]')
+      const frames = data.map(line => JSON.parse(line))
+      const choices = frames.flatMap(frame => frame.choices)
+      assert.equal(choices.map(c => c.delta.content ?? '').join(''), 'Sample title.')
+      assert.equal(choices.at(-1).finish_reason, 'stop')
+      assert.ok(frames.at(-1).usage)
+    } finally {
+      release.resolve()
+    }
+  })
+}
+
+test('Magpie plugin fetch can add parameter units to a cached schema and replaces changed units', async t => {
+  const { outpostMgr, sessions, fake } = await startChatFixture(t, {
+    script: () => [{ type: 'text_delta', payload: { delta: 'Ready.' } }, { type: 'message_complete', payload: {} }],
+  })
+  const quick = _internal.makeFetch(outpostMgr, {}, sessions)
+  const history = []
+  const send = async description => {
+    history.push({ role: 'user', content: 'Continue ' + history.length })
+    const distance = { type: 'number', minimum: 0 }
+    if (description) distance.description = description
+    const response = await quick('http://quick.test/v1/chat/completions', { method: 'POST', body: JSON.stringify({
+      model: 'smart', tools: [{ name: 'lookup_route', parameters: { type: 'object', properties: { distance }, required: ['distance'] } }],
+      messages: history,
+    }) })
+    assert.equal(response.status, 200)
+    history.push((await response.json()).choices[0].message)
+    return fake.state.userMessages.at(-1)
+  }
+  const legacy = await send()
+  const withUnit = await send('Distance in nautical miles.')
+  assert.equal(withUnit.threadId, legacy.threadId)
+  assert.match(withUnit.payload.text, /Distance in nautical miles/)
+  assert.doesNotMatch(withUnit.payload.text, /\n  parameters:/)
+  const stable = await send('Distance in nautical miles.')
+  assert.equal(stable.threadId, legacy.threadId)
+  assert.doesNotMatch(stable.payload.text, /nautical miles/)
+  const changed = await send('Distance in metres.')
+  assert.notEqual(changed.threadId, legacy.threadId)
+  assert.match(changed.payload.text, /Distance in metres/)
+  assert.doesNotMatch(changed.payload.text, /nautical miles/)
 })
 
 test('standalone HTTP writes usage diagnostics to stderr by default', async t => {

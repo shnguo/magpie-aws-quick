@@ -118,11 +118,11 @@ test('store persists to disk and a fresh instance resumes entries', async () => 
   try {
     const s1 = createSessionStore({ file, ttlMs: 60_000 })
     const receipt = {
-      ['a'.repeat(64)]: { hash: 'b'.repeat(64), level: 2, chars: 96 },
+      ['a'.repeat(64)]: { hash: 'b'.repeat(64), level: 4, chars: 96, notesSent: 2 },
       ['c'.repeat(64)]: { hash: 'd'.repeat(64), level: 1, chars: 96, guidelines: true },
     }
     const schemaHashes = { ['a'.repeat(64)]: 'e'.repeat(64) }
-    s1.set('k1', { threadId: 'thread-abc', needsToolSpecs: true, toolCoverage: receipt, schemaHashes,
+    s1.set('k1', { threadId: 'thread-abc', needsToolSpecs: true, omittedParallelCalls: true, toolCoverage: receipt, schemaHashes,
       callIds: ['call_A'], wireTails: { call_A: 'private edit payload' } })
     s1.set('k2', { threadId: 'thread-def' })
     // persist is debounced — wait for the write
@@ -137,6 +137,7 @@ test('store persists to disk and a fresh instance resumes entries', async () => 
     const first = s2.take('k1')
     assert.equal(first?.threadId, 'thread-abc')
     assert.equal(first?.needsToolSpecs, true)
+    assert.equal(first?.omittedParallelCalls, true)
     assert.deepEqual(first?.toolCoverage, receipt)
     assert.deepEqual(first?.schemaHashes, schemaHashes)
     assert.deepEqual(first?.callIds, ['call_A'])

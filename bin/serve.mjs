@@ -11,6 +11,7 @@
 //   QUICK_AGENT_ZIP=…                   # explicit resources/agent.zip to extract
 //   QUICK_SESSION_REUSE=0               # send every request on a fresh Quick thread
 //   QUICK_SESSION_TTL_MS=1800000  QUICK_SESSION_MAX=200
+//   QUICK_SSE_KEEPALIVE_MS=15000        # 0 disables idle stream comments
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -59,6 +60,7 @@ export function createProxyServer({ options = {}, token = '', outpostMgr, sessio
         return res.end(JSON.stringify({ error: { message: `not found: ${req.method} ${path}`, type: 'invalid_request_error' } }))
       }
       res.writeHead(out.status, Object.fromEntries(out.headers))
+      if (out.headers.get('content-type')?.startsWith('text/event-stream')) res.flushHeaders()
       if (!out.body) return res.end()
       for await (const chunk of out.body) res.write(chunk)
       res.end()
@@ -80,6 +82,7 @@ if (isMain) {
   if (process.env.QUICK_CACHE_DIR) options.cacheDir = process.env.QUICK_CACHE_DIR
   if (process.env.QUICK_OUTPOST_PORT) options.port = Number(process.env.QUICK_OUTPOST_PORT)
   if (process.env.QUICK_BUILD_STAGE) options.buildStage = process.env.QUICK_BUILD_STAGE
+  if (process.env.QUICK_SSE_KEEPALIVE_MS) options.sseKeepaliveMs = process.env.QUICK_SSE_KEEPALIVE_MS
   const reuse = !/^(0|false|off|no)$/i.test(process.env.QUICK_SESSION_REUSE ?? '')
   const sessions = reuse
     ? createSessionStore({

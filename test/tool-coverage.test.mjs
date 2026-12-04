@@ -125,6 +125,89 @@ test('a confirmed replay from an older mixed-case tool response does not dispatc
   assert.equal(message.tool_calls, undefined)
 })
 
+for (const stream of [false, true]) {
+  for (const sources of ['text/text', 'native/native', 'text/native', 'native/text']) {
+    test('parallel_tool_calls false returns only the first R-18 call from ' + sources + (stream ? ' over SSE' : ' as JSON'), async t => {
+      const secondArgs = { key: 'undispatched-city' }
+      const native = (tool_id, tool_name, args) => ({ type: 'tool_arguments', payload: { tool_id, tool_name, arguments: args } })
+      const [first, second] = sources.split('/')
+      const { request, fake } = await startChatFixture(t, { script: p => p.text.includes('R18_RESULT')
+        ? [textEvent('Card title: Sample.'), complete]
+        : [
+          first === 'text' ? textEvent(cardCall('Lookup_Card')) : native('a', 'Lookup_Card', cardArgs),
+          second === 'text' ? textEvent(block({ name: 'lookup_city', arguments: secondArgs })) : native('b', 'lookup_city', secondArgs),
+          complete,
+        ] })
+      const tools = [cardTool, { name: 'lookup_city' }]
+      const response = await request({ model: 'smart', messages: [cardQuestion], tools, parallel_tool_calls: false, stream })
+      assert.equal(response.status, 200)
+      const choices = stream ? (await readSse(response)).flatMap(e => e.choices) : (await response.json()).choices
+      assert.equal(choices.at(-1).finish_reason, 'tool_calls')
+      const calls = choices.flatMap(c => (c.delta ?? c.message).tool_calls ?? [])
+      assert.deepEqual(calls.map(c => [c.function.name, JSON.parse(c.function.arguments)]), [['lookup_card', cardArgs]])
+      assert.ok(calls[0].id)
+      if (stream) assert.equal(calls[0].index, 0)
+      const messages = [cardQuestion, { role: 'assistant', content: '', tool_calls: calls },
+        { role: 'tool', tool_call_id: calls[0].id, content: 'R18_RESULT' }]
+      const follow = await request({ model: 'smart', tools, messages, parallel_tool_calls: false })
+      assert.equal((await follow.json()).choices[0].message.content, 'Card title: Sample.')
+      const [opening, resumed] = fake.state.userMessages
+      assert.equal(resumed.threadId, opening.threadId)
+      for (const frame of [opening, resumed]) {
+        assert.match(frame.payload.text, /at most one client tool call this turn/)
+        assert.doesNotMatch(frame.payload.text, /several blocks are allowed/)
+      }
+      assert.match(resumed.payload.custom_prompt, /received only the first tool call/)
+      assert.match(resumed.payload.text, /\[call #1: lookup_card\]\nR18_RESULT/)
+      assert.doesNotMatch(resumed.payload.text, /undispatched-city|\[call #2/)
+    })
+  }
+}
+
+test('single-call native salvage finishes when a sibling has not supplied its arguments', { timeout: 5000 }, async t => {
+  const { request, fake } = await startChatFixture(t, { script: () => [
+    { type: 'tool_start', payload: { tool_id: 'first', tool_name: 'lookup_card' } },
+    { type: 'tool_start', payload: { tool_id: 'second', tool_name: 'lookup_city' } },
+    { type: 'tool_arguments', payload: { tool_id: 'first', tool_name: 'lookup_card', arguments: cardArgs } },
+    { type: 'tool_result', payload: { tool_id: 'first' } },
+  ] })
+  const response = await request({ model: 'smart', messages: [cardQuestion], tools: [cardTool, { name: 'lookup_city' }],
+    parallel_tool_calls: false }, { idleTimeoutMs: 1500 })
+  assert.equal(response.status, 200)
+  const calls = (await response.json()).choices[0].message.tool_calls
+  assert.deepEqual(calls.map(c => c.function.name), ['lookup_card'])
+  assert.equal(fake.state.userMessages.length, 1)
+})
+
+test('a named single call retains its choice check and discards an extra incomplete call', async t => {
+  let reply = block({ name: 'lookup_city', arguments: {} })
+  const { request } = await startChatFixture(t, { script: () => [textEvent(reply), complete] })
+  const body = { model: 'smart', messages: [cardQuestion], tools: [cardTool, { name: 'lookup_city' }],
+    parallel_tool_calls: false, tool_choice: { type: 'function', function: { name: 'lookup_card' } } }
+  assert.equal((await request(body)).status, 502)
+  reply = cardCall('lookup_card') + '<tool_call>{"name":"lookup_city","arguments":{"city":'
+  const choices = (await (await request(body)).json()).choices
+  assert.deepEqual(choices[0].message.tool_calls.map(c => c.function.name), ['lookup_card'])
+  assert.equal(choices[0].message.reasoning_content, undefined)
+})
+
+test('a single-call restriction lasts one turn and a parallel follow-up may dispatch both calls', async t => {
+  const { request, fake } = await startChatFixture(t, { script: p => [
+    textEvent(block({ name: 'lookup_card', arguments: { card_id: p.text.includes('Earlier lookup complete.') ? 'R-19' : 'R-18' } })),
+    textEvent(block({ name: 'lookup_city', arguments: { key: 'a' } })), complete,
+  ] })
+  const tools = [cardTool, { name: 'lookup_city' }]
+  const first = await request({ messages: [cardQuestion], tools, tool_choice: 'required', parallel_tool_calls: false })
+  const message = (await first.json()).choices[0].message
+  assert.equal(message.tool_calls.length, 1)
+  const next = await request({ messages: [cardQuestion, message, { role: 'tool', tool_call_id: message.tool_calls[0].id, content: 'Earlier lookup complete.' }],
+    tools, parallel_tool_calls: true })
+  const calls = (await next.json()).choices[0].message.tool_calls
+  assert.deepEqual(calls.map(c => c.function.name), ['lookup_card', 'lookup_city'])
+  assert.deepEqual(JSON.parse(calls[0].function.arguments), { card_id: 'R-19' })
+  assert.equal(fake.state.userMessages[0].threadId, fake.state.userMessages[1].threadId)
+})
+
 test('parallel streamed calls keep their arguments and associate reversed results on reuse and replay', async t => {
   const firstArgs = { key: 'north "A" </tool_call>' }, secondArgs = { key: '南🌱' }
   const callText = block({ function: { name: 'lookup', arguments: JSON.stringify(firstArgs) } }) +

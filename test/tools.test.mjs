@@ -55,10 +55,9 @@ test('preamble keeps a large schema when it fits and preserves its required fiel
     { type: 'function', function: { name: 'huge', description: 'h', parameters: { type: 'object', properties: bigProps, required: ['field_0'] } } },
   ])
   const p = buildToolPreamble(tools, 'auto')
-  // small tool keeps its (slimmed) schema incl. type info
-  assert.ok(p.includes('"x":{"type":"string"}'))
-  assert.ok(!p.includes('"doc"')) // property description stripped
-  assert.ok(p.includes('"field_199":{"type":"string"}'))
+  const schemas = Array.from(p.matchAll(/^  parameters: (.+)$/gm), m => JSON.parse(m[1]))
+  assert.deepEqual(schemas[0].properties.x, { type: 'string', description: 'doc' })
+  assert.equal(schemas[1].properties.field_199.type, 'string')
   const stats = {}
   const tight = buildToolPreamble(tools, 'auto', { maxBytes: 1500, stats })
   assert.ok(escapedBytes(tight) <= 1500)
@@ -66,6 +65,70 @@ test('preamble keeps a large schema when it fits and preserves its required fiel
   assert.ok(tight.includes('field_1?: string'))
   assert.ok(tight.includes('partial outline:'))
   assert.equal(stats.needsToolSpecs, true)
+})
+
+test('field meanings use spare space after complete validation rules and catch up on a reused thread', () => {
+  const fields = {
+    distance: { type: 'number', minimum: 0, description: 'Distance in nautical miles.' },
+    route: { type: 'array', items: { type: 'object', required: ['a/b~c'], properties: {
+      'a/b~c': { type: 'string', maxLength: 12, description: 'Archived label. Only when the route is final.' },
+    } } },
+    label: { type: 'string', description: '航🍋'.repeat(40) },
+  }
+  const tool = properties => ({ name: 'lookup_route', parameters: { type: 'object', properties, required: ['distance', 'route'] } })
+  const catalog = createToolCatalog([tool(fields)], 'required')
+  const full = catalog.render()
+  const params = JSON.parse(full.match(/^  parameters: (.+)$/m)[1])
+  assert.equal(params.properties.distance.description, 'Distance in nautical miles.')
+  assert.match(params.properties.route.items.properties['a/b~c'].description, /Only when the route is final\..*Archived label\./)
+  assert.ok(params.properties.label.description.isWellFormed())
+  assert.ok(Buffer.byteLength(params.properties.label.description) <= 80)
+  const base = tool(slimSchema(tool(fields).parameters).properties)
+  const budget = escapedBytes(createToolCatalog([base], 'required').render())
+  const clipped = {}
+  const tight = catalog.render({ maxBytes: budget, stats: clipped })
+  assert.ok(escapedBytes(tight) <= budget)
+  const required = JSON.parse(tight.match(/^  parameters: (.+)$/m)[1])
+  assert.deepEqual(required.required, ['distance', 'route'])
+  assert.equal(required.properties.distance.minimum, 0)
+  assert.equal(required.properties.distance.description, undefined)
+  assert.deepEqual(required.properties.route.items.properties['a/b~c'], {
+    type: 'string', maxLength: 12, description: 'Only when the route is final.',
+  })
+  assert.equal(clipped.needsToolSpecs, true)
+  const continued = {}
+  const sameTools = createToolCatalog([tool(Object.fromEntries(Object.entries(fields).reverse()))], 'auto')
+  assert.deepEqual(sameTools.contracts, catalog.contracts)
+  const update = sameTools.render({ previous: clipped.toolCoverage, stats: continued })
+  assert.match(update, /Distance in nautical miles/)
+  assert.ok(update.includes('/properties/route/items/properties/a~1b~0c'))
+  assert.doesNotMatch(update, /\n  parameters:/)
+  assert.equal(continued.needsToolSpecs, false)
+  assert.doesNotMatch(sameTools.render({ previous: continued.toolCoverage }), /Parameter descriptions|nautical miles/)
+  const changed = { ...fields, distance: { ...fields.distance, description: 'Distance in metres.' } }
+  assert.notDeepEqual(createToolCatalog([tool(changed)], 'auto').contracts, catalog.contracts)
+})
+
+test('field notes and function descriptions share the catch-up allowance and each field is sent once', () => {
+  const properties = Object.fromEntries(Array.from({ length: 140 }, (_, i) => ['distance_' + i, {
+    type: 'number', description: 'Distance expressed in nautical miles for this particular archived route.',
+  }]))
+  const catalog = createToolCatalog([{ name: 'distances', description: 'Route description. '.repeat(700),
+    parameters: { type: 'object', properties } }], 'auto')
+  let stats = {}
+  catalog.render({ maxBytes: catalog.minimumBytes, stats })
+  const paths = []
+  for (let turn = 0; stats.needsToolSpecs && turn < 12; turn++) {
+    const previous = stats.toolCoverage
+    stats = {}
+    const update = catalog.render({ maxBytes: 60 * 1024, previous, stats })
+    const nonSchema = update.replace(/\n- distances\n  parameters: [^\n]+/g, '')
+    assert.ok(escapedBytes(nonSchema) <= 8 * 1024)
+    for (const line of update.split('\n').filter(line => line.startsWith('["distances",'))) paths.push(JSON.parse(line)[1])
+  }
+  assert.equal(stats.needsToolSpecs, false)
+  assert.equal(paths.length, 140)
+  assert.equal(new Set(paths).size, 140)
 })
 
 test('long descriptions shrink before schemas and compact outlines retain field names', () => {

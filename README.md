@@ -217,6 +217,7 @@ entitlements and estimates the monthly reset at the start of the next month.
 A few plugin options tune request handling (`magpie plugin options magpie-aws-quick '{…}'`):
 
 - Map each signed-in Quick user’s actor ARN to its published agent ID with **claudeChatAgentIds**. Claude Code and Claude Desktop use the matching agent for chat. Each agent uses a separate Quick thread. Other callers, unmapped accounts, and permission reviews use the existing provider default.
+- **sseKeepaliveMs** sets how long a streaming response can stay silent before sending an SSE comment. The default is 15,000 milliseconds. Set it to 0 to disable comments. The standalone proxy accepts the same value through **QUICK_SSE_KEEPALIVE_MS**.
 - `headerWaitMs` (default `10000`): streaming requests return response headers
   after Quick's first output **or** this long, whichever comes first — Quick
   can sit silent while its own tools run, and gateways cap how long they wait
@@ -258,6 +259,8 @@ browser or in a private/incognito window, without signing out of the others.
   the client are injected as a `<tool_call>{json}</tool_call>` text convention
   and parsed back into standard `tool_calls`; `tool`-role results render as
   `[tool_result …]` continuing the same thread. Quick keeps tool definitions in thread history.
+  When **parallel_tool_calls** is false, the adapter forwards at most one client call per turn. After the client returns its result, Quick can request the next call.
+  Parameter definitions preserve mandatory instructions and constraints first. Spare space carries up to 80 UTF-8 bytes of explanation per field, including units. A reused thread can receive missing explanations later.
   The adapter tracks which descriptions and schemas have reached Quick. A later
   turn sends each missing parameter schema as one complete JSON value if it
   fits alongside the current request, even when the schema exceeds 8 KiB.
