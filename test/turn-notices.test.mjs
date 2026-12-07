@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { _internal } from '../index.mjs'
 import { INVALID_CALL_TOOL } from '../lib/handler.mjs'
+import { frameBytes, UPSTREAM_TEXT_LIMIT } from '../lib/translate.mjs'
 import { startChatFixture } from './helpers/chat-fixture.mjs'
 
 const status = text => ({ type: 'status', payload: { status: text } })
@@ -43,6 +44,54 @@ async function readMessage(response, stream) {
 
 for (const stream of [false, true]) {
   const transport = stream ? 'SSE' : 'JSON'
+  test(transport + ' adds field meanings only after retaining the caller instructions and question', async t => {
+    const { fake, request } = await startChatFixture(t, { script: () => [text('{"ok":true}'), complete] })
+    const tools = withNotes => Array.from({ length: 20 }, (_, i) => {
+      const properties = Object.fromEntries(Array.from({ length: 10 }, (_, j) => ['value_' + j, {
+        type: 'number', ...(withNotes && { description: 'Distance in nautical miles for route ' + i + ', checkpoint ' + j + '.' }),
+      }]))
+      properties.kind = { type: 'string', description: 'Must use the archived label.' }
+      return { name: 'lookup_route_' + i, parameters: { type: 'object', properties, required: ['kind', 'value_9'] } }
+    })
+    for (const [size, reuse] of [[24000, false], [40000, false], [58000, true], [68000, true]]) {
+      const rule = 'Show the catalog date in UTC.\n"归档🌱"'
+      const offset = Math.floor(size * 0.57)
+      const source = 'x'.repeat(offset) + rule + 'y'.repeat(size - offset - Buffer.byteLength(rule))
+      const frames = []
+      for (const withNotes of [false, true]) {
+        const messages = [{ role: 'developer', content: source }, { role: 'user', content: 'Look up the route title.' }]
+        const options = { identity: [transport, size, withNotes].join('-') }
+        const send = annotated => request({ messages, tools: tools(annotated), stream, response_format: { type: 'json_object' } }, options)
+          .then(r => readMessage(r, stream))
+        let firstId
+        if (reuse) {
+          const reply = await send(false)
+          firstId = fake.state.userMessages.at(-1).threadId
+          messages.push(reply, { role: 'user', content: 'Continue the route lookup.' })
+        }
+        const reply = await send(withNotes)
+        const { threadId, payload } = fake.state.userMessages.at(-1)
+        assert.equal(reply.content, '{"ok":true}')
+        if (reuse) assert.equal(threadId, firstId)
+        else assert.match(payload.text, /Must use the archived label/)
+        assert.ok(payload.text.endsWith(messages.at(-1).content))
+        assert.ok(frameBytes(threadId, payload) <= UPSTREAM_TEXT_LIMIT)
+        frames.push({
+          prompt: payload.custom_prompt, notice: reply.reasoning_content || '',
+          notes: (payload.text.match(/Distance in nautical miles/g) || []).length,
+        })
+      }
+      const [baseline, annotated] = frames
+      assert.equal(annotated.prompt, baseline.prompt)
+      assert.equal(annotated.notice, baseline.notice)
+      assert.equal(baseline.notes, 0)
+      if (size === 68000) assert.match(baseline.notice, /省略 \d+ 字节/)
+      else assert.ok(annotated.prompt.endsWith(source))
+      if (size === 24000) assert.equal(annotated.notes, 200)
+      if (size === 40000 || size === 58000) assert.ok(annotated.notes > 0 && annotated.notes < 200)
+    }
+  })
+
   test(transport + ' keeps early and late notices in reasoning and reuses the echoed JSON response', async t => {
     const answer = '{"answer":42}'
     const { fake, outpostMgr, sessions } = await startChatFixture(t, { script: () => [

@@ -62,6 +62,41 @@ for (const stream of [false, true]) {
 const call = { id: 'edit-1', type: 'function', function: { name: 'Edit', arguments: JSON.stringify(args) } }
 const history = [question, { role: 'assistant', content: '', tool_calls: [call] }, result(call, 'File updated.')]
 
+test('a repeated-call reminder preserves long instructions and records the field notes it delivers', async t => {
+  const replies = [edit, tail, 'Ready.', 'Done.']
+  const { fake, request } = await startChatFixture(t, { script: () => [complete(replies.shift())] })
+  const system = { role: 'system', content: 'x'.repeat(58000) }
+  const messages = [system, question]
+  async function send(annotated) {
+    const properties = Object.fromEntries(Array.from({ length: 150 }, (_, i) => ['value_' + i, {
+      type: 'number', ...(annotated && { description: 'Measurement ' + i + ' in nautical miles.' }),
+    }]))
+    const measure = { name: 'measure', parameters: { type: 'object', properties } }
+    return (await readReply(await request({ messages, tools: [tools[0], measure] }), false)).message
+  }
+  const first = await send(false)
+  messages.push(first, result(first.tool_calls[0], 'File updated.'))
+  const second = await send(true)
+  assert.equal(second.content, 'Ready.')
+  messages.push(second, { role: 'user', content: 'Continue.' })
+  assert.equal((await send(true)).content, 'Done.')
+
+  const [opening, ...followups] = fake.state.userMessages
+  assert.equal(followups.length, 3)
+  assert.match(followups[1].payload.text, /already returned the result/)
+  const seen = new Set()
+  for (const { threadId, payload } of followups) {
+    assert.equal(threadId, opening.threadId)
+    assert.ok(payload.custom_prompt.endsWith(system.content))
+    const notes = [...payload.text.matchAll(/Measurement (\d+) in nautical miles/g)]
+    assert.ok(notes.length > 0)
+    for (const [, field] of notes) {
+      assert.ok(!seen.has(field), 'field already delivered: ' + field)
+      seen.add(field)
+    }
+  }
+})
+
 test('a cold replay of a client search alias continues with the next tool', async t => {
   const search = { id: 'search-1', function: { name: 'WebSearch', arguments: '{"query":"sample"}' } }
   const wire = '<tool_call>{"name":"client_WebSearch","arguments":{"query":"sample"}}</tool_call>'
