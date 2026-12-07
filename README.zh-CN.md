@@ -131,14 +131,15 @@ Quick 的 `user_message` 用 `agent_mode` 选择档位，服务端再路由到�
     应用登录态——**不需要**桌面端保持运行，登录态存在系统凭据存储里。
 - **Node ≥ 22**：只在跑测试时需要；插件本身是纯 ESM、无第三方依赖。
 
-### 2. 安装插件
+### 2. 安装本仓库的版本
 
 ```bash
-magpie plugin add magpie-aws-quick   # 从 npm 安装；也可以写本地目录或 git URL
+magpie plugin add github:shnguo/magpie-aws-quick
 magpie login aws-quick              # 按提示选择登录方式
 ```
 
-在 magpie 应用里，也可以到 **插件** 页搜索 "Amazon Quick" 直接安装。
+如果已将本仓库克隆到本地，也可以指定本地目录安装。npm 上的
+**magpie-aws-quick** 安装的是 [httpdone 发布的上游版本](https://github.com/httpdone/magpie-aws-quick)。
 
 **替代方案：独立 OpenAI 兼容代理**——`node bin/serve.mjs` 把同一个适配层
 以 OpenAI Chat Completions 形式挂在 `127.0.0.1:$PORT/v1`（默认 3426），

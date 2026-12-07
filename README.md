@@ -165,15 +165,15 @@ to the body. Quick has nothing above `max`, so `xhigh` and `ultra` both send `ma
 - **Node ≥ 22**: only needed to run tests; the plugin itself is pure ESM with
   zero third-party dependencies.
 
-### 2. Install the plugin
+### 2. Install this fork
 
 ```bash
-magpie plugin add magpie-aws-quick   # from npm; or a local directory / git URL
+magpie plugin add github:shnguo/magpie-aws-quick
 magpie login aws-quick              # pick a sign-in method when prompted
 ```
 
-In the magpie app, search "Amazon Quick" under **Plugins** and install it from
-there.
+Magpie also accepts the path to a local checkout of this fork. The npm package
+**magpie-aws-quick** installs the [upstream release from httpdone](https://github.com/httpdone/magpie-aws-quick).
 
 **Alternative: standalone OpenAI-compatible proxy** — `node bin/serve.mjs`
 serves the same adapter on `127.0.0.1:$PORT/v1` (default port 3426) for
