@@ -214,7 +214,30 @@ entitlements and estimates the monthly reset at the start of the next month.
 
 ### Options
 
-A few plugin options tune request handling (`magpie plugin options magpie-aws-quick '{…}'`):
+**Each save replaces the full set of plugin options.** Read the current settings
+first. Use **magpie-aws-quick** here and **aws-quick** for login.
+
+    magpie plugin options magpie-aws-quick
+
+Edit the JSON Magpie prints, or start with an empty object if no options are set.
+Keep every setting you still need in the same object. Leaving out
+**claudeChatAgentIds**, for example, removes your saved agent mappings.
+
+Suppose **showQuickTools** is your only saved option and its value is **false**.
+The first command below keeps that value and sets the streaming keepalive
+interval to 10 seconds. The second checks the result. Run these in Bash or zsh.
+
+    magpie plugin options magpie-aws-quick '{"showQuickTools":false,"sseKeepaliveMs":10000}'
+    magpie plugin options magpie-aws-quick
+
+Magpie restarts the plugin host automatically. To **clear all saved options**
+and restore the defaults, run
+<code>magpie plugin options magpie-aws-quick off</code>.
+
+**PowerShell.** In Windows PowerShell 5.1, PowerShell 7.0–7.2 or Legacy mode,
+you may need to [escape the double quotes in the JSON](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_parsing?view=powershell-7.5#passing-arguments-that-contain-quote-characters).
+In PowerShell 7.3 and later, Windows and Standard modes preserve those quotes
+when calling magpie.exe directly.
 
 - Map each signed-in Quick user’s actor ARN to its published agent ID with **claudeChatAgentIds**. Claude Code and Claude Desktop use the matching agent for chat. Each agent uses a separate Quick thread. Other callers, unmapped accounts, and permission reviews use the existing provider default.
 - **sseKeepaliveMs** sets how long a streaming response can stay silent before sending an SSE comment. The default is 15,000 milliseconds. Set it to 0 to disable comments. The standalone proxy accepts the same value through **QUICK_SSE_KEEPALIVE_MS**.

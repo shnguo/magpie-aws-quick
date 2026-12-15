@@ -177,7 +177,28 @@ Quick 提供会话计数时，卡片还会显示滚动五小时窗口已用的�
 
 ### 选项
 
-少数插件选项可以调请求行为（`magpie plugin options magpie-aws-quick '{…}'`）：
+**每次保存都会覆盖之前的全部插件选项。** 先用插件名 **magpie-aws-quick**
+查看当前设置。登录时使用的名称是 **aws-quick**。
+
+    magpie plugin options magpie-aws-quick
+
+请在 Magpie 输出的 JSON 中修改设置。如果尚未设置任何选项，就从空对象开始。
+把所有仍需使用的选项保留在同一个对象中。例如，漏掉 **claudeChatAgentIds**
+就会删除已保存的智能体映射。
+
+假设目前只设置了 **showQuickTools**，值为 **false**。以下命令适用于 Bash 和 zsh。
+第一条命令保留该设置，并将流式响应的保活间隔设为 10 秒。第二条命令用于核对保存结果。
+
+    magpie plugin options magpie-aws-quick '{"showQuickTools":false,"sseKeepaliveMs":10000}'
+    magpie plugin options magpie-aws-quick
+
+保存后，Magpie 会自动重启插件宿主进程。如需**清空所有已保存的选项**并恢复默认值，请运行
+<code>magpie plugin options magpie-aws-quick off</code>。
+
+**PowerShell 用户请注意。** 使用 Windows PowerShell 5.1、PowerShell 7.0–7.2
+或 Legacy 模式时，可能需要[转义 JSON 中的双引号](https://learn.microsoft.com/zh-cn/powershell/module/microsoft.powershell.core/about/about_parsing?view=powershell-7.5#passing-arguments-that-contain-quote-characters)。
+在 PowerShell 7.3 及以上版本中，使用 Windows 或 Standard 模式直接调用 magpie.exe
+时会保留这些双引号。
 
 - 在 **claudeChatAgentIds** 中，把各 Quick 用户的 actor ARN 映射到该用户已发布的智能体 ID。Claude Code 和 Claude Desktop 会话使用对应智能体，每个智能体使用独立的 Quick 会话。其他客户端、未配置的账号和权限审查继续使用提供方默认设置。
 - **sseKeepaliveMs** 设置流式响应静默多久后发送一条 SSE 注释，默认 15,000 毫秒。设为 0 可关闭。独立代理通过 **QUICK_SSE_KEEPALIVE_MS** 接受同一设置。
