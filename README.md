@@ -241,6 +241,8 @@ when calling magpie.exe directly.
 
 - Map each signed-in Quick user’s actor ARN to its published agent ID with **claudeChatAgentIds**. Claude Code and Claude Desktop use the matching agent for chat. Each agent uses a separate Quick thread. Other callers, unmapped accounts, and permission reviews use the existing provider default.
 - **sseKeepaliveMs** sets how long a streaming response can stay silent before sending an SSE comment. The default is 15,000 milliseconds. Set it to 0 to disable comments. The standalone proxy accepts the same value through **QUICK_SSE_KEEPALIVE_MS**.
+- **attachOversizedResultsOnReuse** is off by default. Set it to the JSON boolean **true** to send client tool results that would otherwise be shortened on a reused thread as a text attachment. The standalone proxy accepts **QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE=1**.
+  This uploads the complete affected results and their call arguments to that thread’s Quick cloud workspace. Results that fit stay inline. A blocked or failed upload returns an error before sending the turn. The option leaves fresh-thread delivery unchanged.
 - `headerWaitMs` (default `10000`): streaming requests return response headers
   after Quick's first output **or** this long, whichever comes first — Quick
   can sit silent while its own tools run, and gateways cap how long they wait

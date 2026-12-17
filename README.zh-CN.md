@@ -202,6 +202,8 @@ Quick 提供会话计数时，卡片还会显示滚动五小时窗口已用的�
 
 - 在 **claudeChatAgentIds** 中，把各 Quick 用户的 actor ARN 映射到该用户已发布的智能体 ID。Claude Code 和 Claude Desktop 会话使用对应智能体，每个智能体使用独立的 Quick 会话。其他客户端、未配置的账号和权限审查继续使用提供方默认设置。
 - **sseKeepaliveMs** 设置流式响应静默多久后发送一条 SSE 注释，默认 15,000 毫秒。设为 0 可关闭。独立代理通过 **QUICK_SSE_KEEPALIVE_MS** 接受同一设置。
+- **attachOversizedResultsOnReuse** 默认关闭。将它设为 JSON 布尔值 **true** 后，复用线程时原本会被截短的客户端工具结果将通过文本附件发送。独立代理可设置 **QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE=1**。
+  适配器会把这些结果的完整内容和对应的调用参数上传到当前线程的 Quick 云端工作区。能放进消息的结果仍随消息发送。上传被拦截或失败时，适配器会返回错误，暂停发送本轮消息。新建线程的处理方式保持不变。
 - `headerWaitMs`（默认 `10000`）：流式请求在 Quick 给出首个输出**或**超过
   该时长后返回响应头——Quick 跑自带工具时可能长时间静默，而网关对响应头
   的等待是有上限的。`0` 表示和以前一样等到首个输出。

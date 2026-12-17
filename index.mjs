@@ -31,6 +31,7 @@
  *   appVersion   WS appVersion (default 1.2.4660)
  *   channel      WS channel hint (beta|prod)
  *   sessionReuse continue Quick threads across turns (default true)
+ *   attachOversizedResultsOnReuse  upload overflowing client tool results to the current Quick workspace (default false)
  *   sessionTtlMs forget a cached thread state after this long unused (default 86400000 = 24h)
  *   sessionMax   at most this many cached thread states (default 200)
  *   sessionDir   where OAuth sessions are stored (default: platform config dir)
@@ -49,7 +50,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createOutpostManager } from './lib/outpost.mjs'
 import { handleChatCompletions, handleModels } from './lib/handler.mjs'
-import { createSessionStore, SESSION_DEFAULTS } from './lib/sessions.mjs'
+import { createSessionStore, quickAccount, SESSION_DEFAULTS } from './lib/sessions.mjs'
 import { MODELS } from './lib/translate.mjs'
 import {
   createSessionStore as createOAuthStore, createDirectBackend,
@@ -108,13 +109,13 @@ function headerOf(input, init, name) {
 async function identitiesFor(outpost, key) {
   let session
   try { session = await outpost.session() } catch {}
-  const who = [session?.provider, session?.aws_account_id, session?.actor_arn, session?.tenant_url].filter(Boolean).join(':')
+  const who = quickAccount(session)
   const prefix = key || 'aws-quick'
   const identity = who ? prefix + '|' + who : prefix
   // Local sign-ins share a provider key. A tenant or AWS account can also
   // cover several users. Only share their settings when the actor is known.
   const knownAccount = session?.actor_arn || (key && key !== 'aws-quick-local')
-  return { identity, entitlementAccount: knownAccount ? identity : outpost, actorArn: session?.actor_arn }
+  return { identity, sessionAccount: session && who, entitlementAccount: knownAccount ? identity : outpost, actorArn: session?.actor_arn }
 }
 
 function makeFetch(outpostMgr, opts, sessions) {
