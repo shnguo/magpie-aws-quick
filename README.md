@@ -375,10 +375,13 @@ browser or in a private/incognito window, without signing out of the others.
   `oauth-sessions.json` (mode `0600`) — unavoidable for refresh-token
   rotation, equivalent to the desktop app keeping its sign-in in the OS
   credential store. Protect your user profile accordingly.
-- The Credential-Manager path only **reads** the session the app already
-  stored; on refresh it **writes the new tokens back to the same credential**
-  (including the `session@` twin) so the desktop app always sees valid
-  tokens — equivalent to the app refreshing early on our behalf.
+- On Windows, local sign-in uses `~/.quickwork/profiles.json` to look up
+  only the active Quick profile and its session chunks in Credential Manager.
+  If no profile is marked active, a single profile is sufficient. If the
+  choice is unclear or the session is unavailable, sign-in falls back to
+  the desktop agent. The plugin never lists the credential store. It passes
+  refreshed tokens to PowerShell over stdin and updates the same credential
+  and its `session@` copy if present.
 - Every outpost `/auth/*` endpoint requires
   `Authorization: Bearer <instance token>`; `/health` is the only public one.
 - The plugin never modifies any Amazon Quick files; `agent.zip` is extracted

@@ -286,9 +286,11 @@ Quick 提供会话计数时，卡片还会显示滚动五小时窗口已用的�
 - OAuth 路径会把 `{jwt, refresh_token, client_secret, …}` 存入
   `oauth-sessions.json`（0600）——这是 refresh token 轮换的必然要求，
   与 Quick 桌面端自身在系统凭据存储里保存登录态等价；请保护好自己的用户目录。
-- 本地凭据（Credential Manager）路径只**读取**应用已存的会话；续期时把
-  新 token **写回同一个凭据**（含 `session@` 孪生项），保证桌面端读到的
-  始终是有效 token——等价于应用自己刷新，只是提前帮它做了。
+- Windows 本地登录根据 `~/.quickwork/profiles.json` 确定当前 Quick 配置，
+  只按名称读取对应的会话及其分片，不列出凭据管理器中的其他条目。
+  未标记当前配置时，若只有一份配置就使用它。无法唯一确定配置或读取不到
+  会话时，登录会回退到桌面端自带的代理。续期时通过标准输入将新令牌交给
+  PowerShell，写回原凭据及已有的 `session@` 副本。
 - outpost 的 `/auth/*` 全部要求 `Authorization: Bearer <instance token>`；
   `/health` 是唯一公开端点。
 - 插件不会修改 Amazon Quick 的任何文件；`agent.zip` 解压到系统临时目录

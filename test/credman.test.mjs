@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { sessionFromBlob, mergeForCredWrite, regionFromTenant, profileDeviceId, credManDeviceId } from '../lib/credman.mjs'
+import { sessionFromBlob, mergeForCredWrite, regionFromTenant, profileDeviceId, credManDeviceId, loadCredManSession } from '../lib/credman.mjs'
 import { createDirectBackend } from '../lib/oauth.mjs'
 
 const blob = {
@@ -18,6 +18,67 @@ const blob = {
   email: 'u@x.com',
   display_name: 'User',
 }
+
+function desktopProfiles(t) {
+  const home = mkdtempSync(path.join(tmpdir(), 'quick-profiles-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  mkdirSync(path.join(home, '.quickwork'))
+  const file = path.join(home, '.quickwork', 'profiles.json')
+  const save = (profiles) => writeFileSync(file, JSON.stringify(profiles))
+  return { home, file, save }
+}
+
+test('Windows local sign-in reads just the exact active Quick profile, including after a switch', async (t) => {
+  const { home, save } = desktopProfiles(t)
+  const entries = [{ provider: 'social', id: 'social-abc123' }, { provider: 'social', id: 'social-abc' }]
+  const reads = []
+  const read = async (target) => { reads.push(target); return blob }
+  save({ entries, last_active: 'social-abc' })
+  const session = await loadCredManSession({ home, read })
+  assert.equal(session._credTarget, 'quickwork-social-social-abc')
+  assert.equal(session.jwt, blob.access_token)
+  assert.deepEqual(reads, ['quickwork-social-social-abc'])
+  save({ entries, last_active: 'social-abc123' })
+  assert.equal((await loadCredManSession({ home, read }))._credTarget, 'quickwork-social-social-abc123')
+  assert.deepEqual(reads, ['quickwork-social-social-abc', 'quickwork-social-social-abc123'])
+})
+
+test('a sole profile needs no active marker and a missing session never triggers a second lookup', async (t) => {
+  const { home, save } = desktopProfiles(t)
+  const profile = { provider: 'social', id: 'social-abc' }
+  save({ entries: [profile] })
+  const found = await loadCredManSession({ home, read: async () => blob })
+  assert.equal(found._credTarget, 'quickwork-social-social-abc')
+  save({ entries: [{ ...profile, id: 'other' }, profile], last_active: profile.id })
+  const reads = []
+  const read = async (target) => { reads.push(target); return null }
+  assert.equal(await loadCredManSession({ home, read }), null)
+  assert.deepEqual(reads, ['quickwork-social-social-abc'])
+})
+
+test('missing, ambiguous or malformed desktop profiles cause no credential access', async (t) => {
+  const { home, file, save } = desktopProfiles(t)
+  const read = async () => assert.fail('must fall back to the desktop agent')
+  const check = async () => assert.equal(await loadCredManSession({ home, read }), null)
+  await check()
+  writeFileSync(file, '{')
+  await check()
+  const p = { provider: 'social', id: 'social-abc' }
+  for (const profiles of [
+    { entries: [] },
+    { entries: {} },
+    { entries: [p, { ...p, id: 'other' }] },
+    { entries: [p], last_active: 'social-ab' },
+    { entries: [p, p], last_active: p.id },
+    { entries: [{ id: p.id }] },
+    { entries: [{ ...p, provider: 'social*' }] },
+    { entries: [{ ...p, id: 'social-abc_chunk_0' }] },
+    { entries: [{ ...p, id: 'abc\nother' }] },
+  ]) {
+    save(profiles)
+    await check()
+  }
+})
 
 test('sessionFromBlob maps credman fields to session shape', () => {
   const s = sessionFromBlob(blob, 'quickwork-social-x')
