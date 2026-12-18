@@ -541,7 +541,7 @@ Reviewed [three upstream commits since 720c763](https://github.com/httpdone/magp
 
 ### Approved changes and tests on 2026-12-17
 
-The fork owner approved adapting all four recommendations. The installed plugin and its settings remain unchanged.
+The fork owner approved adapting all four recommendations. The initial fork tests left the installed plugin and its settings unchanged.
 
 - **Quoted arguments · [#57](https://github.com/httpdone/magpie-aws-quick/pull/57) adapted in [23b2d92](https://github.com/shnguo/magpie-aws-quick/commit/23b2d9218df5ba9dcb70af03ce18c62e3353e7f9).** Use the original client schema to prevent first-call type errors. All 16 comparisons passed across tagged calls, recovered closing tags, nested function arguments and native events. Follow-up history and replay checks used the converted values. The #22 retry deferral still stands.
 - **Freeform patches · [#57](https://github.com/httpdone/magpie-aws-quick/pull/57) adapted in [23b2d92](https://github.com/shnguo/magpie-aws-quick/commit/23b2d9218df5ba9dcb70af03ce18c62e3353e7f9).** Preserve complete patch text for compatible apply_patch declarations. The tests preserved CRLF and Unicode, rejected incomplete envelopes and incompatible schemas, and kept malformed input out of executable calls.
@@ -551,3 +551,9 @@ The fork owner approved adapting all four recommendations. The installed plugin 
 **Live verification.** Two simultaneous requests through the worktree adapter shared one device lookup and one WebSocket. Smart supplied a quoted count and boolean plus a raw patch. The client received 5, false, the original string ID “003” and the exact patch in input. Fast streamed the requested warning sentence verbatim. The test executed no client tools. Rejections, disconnects, timeouts and account switches were simulated.
 
 **Regression tests.** On the original fork, six of the 34 new tests passed, 24 failed and four timed out. The three implementation commits passed 420, 430 and 442 tests respectively on Node 26.14.0, including buffered and streaming requests through the plugin and standalone proxy.
+
+### Installed plugin verification on 2026-12-17
+
+The owner approved updating Magpie to use the four fixes above. Magpie 0.1.6649 reloaded the plugin host with [the tested fork changes](https://github.com/shnguo/magpie-aws-quick/commit/45a4e12d82b98b34270738233ff2109385f1f2c3). All 64 installed files matched the fork, and all 442 tests passed on the installed copy. The three accounts, four models, three agent mappings and enabled attachOversizedResultsOnReuse option were unchanged.
+
+Three live gateway requests matched Quick usage records by thread and token counts. Smart returned a numeric count, a boolean, a string ID with leading zeros and the exact patch. With synthetic tool results, Smart streamed the expected receipt on the same thread without repeating either call. Fast quoted the warning verbatim. Quick reported Sonnet 5.5 for both Smart turns and Haiku 5.5 for Fast. No client tool ran. Explicit blocks and connection failures were tested in simulations.
