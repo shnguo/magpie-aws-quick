@@ -300,6 +300,11 @@ browser or in a private/incognito window, without signing out of the others.
   Inline and fenced Markdown examples of tool calls pass through as text.
   At the end of a completed response, the adapter can recover a valid JSON
   tool call if its closing tag was cut short.
+  When the client schema clearly requires a number or boolean, the adapter
+  converts quoted safe unsigned integers without leading zeros and lowercase
+  “true” or “false”, including in nested fields. String IDs stay unchanged.
+  A complete freeform patch becomes the input field of a declared apply_patch
+  tool only when that field accepts a string and no other field is required.
   Caller-declared search functions such as WebSearch and web_search receive distinct
   names inside Quick. The client sees its original function name and uses the
   returned call ID to send the result on the same thread. The adapter starts a fresh thread
@@ -309,6 +314,10 @@ browser or in a private/incognito window, without signing out of the others.
   emits it as a normal `tool_calls` item, stopping the turn before Quick can
   rewrite it as text. Quick's built-in tool results are never mapped to OpenAI
   `tool_calls` (that's its internal process).
+- **Content rejections.** When Quick explicitly blocks a chat request, the
+  adapter returns HTTP 400 with error type content_filter. If streaming has
+  started, it sends the error in the stream without a success finish.
+  Replies that quote the warning remain ordinary text.
 - **Empty replies.** If an ordinary turn ends with only reasoning, notices or
   whitespace, the adapter returns HTTP 502, or an error event if streaming has
   already started. Claude Code’s optional prompt suggestions can still be silent.
