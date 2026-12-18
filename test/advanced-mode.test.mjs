@@ -89,9 +89,9 @@ for (const quota of [false, true]) {
   })
 }
 
-for (const [label, events, reads] of [
+for (const [label, events, reads, status = 502] of [
   ['unconfirmed entitlement', [refusal], 2],
-  ['a guardrail with the same message', [{ ...refusal, type: 'guardrail_blocked' }], 1],
+  ['a guardrail with the same message', [{ ...refusal, type: 'guardrail_blocked' }], 1, 400],
   ['partial answer', [{ type: 'text_delta', payload: { delta: 'Part' } }, refusal], 1],
   ['a native tool start', [{ type: 'tool_start', payload: { tool_name: 'Read' } }, refusal], 1],
   ['usage', [{ type: 'turn_usage', payload: { input_tokens: 7 } }, refusal], 1],
@@ -99,7 +99,7 @@ for (const [label, events, reads] of [
   test('Advanced preserves the original error after ' + label, async t => {
     const { request, fake } = await startChatFixture(t, { settings: () => ({}), script: () => events })
     const response = await request(requestBody, { identity: t.name, showQuickTools: false })
-    assert.equal(response.status, 502)
+    assert.equal(response.status, status)
     assert.equal((await response.json()).error.message, refusal.payload.message)
     assert.deepEqual(modes(fake), ['advanced'])
     assert.equal(fake.state.settingsRequests.length, reads)

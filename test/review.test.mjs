@@ -109,6 +109,7 @@ test('a partial answer before a tool or guardrail event cannot become a permissi
     try {
       const response = await handleChatCompletions({ body: reviewBody(schema), outpostMgr: manager(f) })
       assert.ok(response.status >= 400)
+      if (event.type === 'guardrail_blocked') assert.equal(response.status, 422)
       assert.ok(!(await response.text()).includes('partial upstream answer'))
     } finally { await f.close() }
   }

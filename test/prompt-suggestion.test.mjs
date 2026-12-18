@@ -248,7 +248,7 @@ for (const stream of [false, true]) {
 }
 
 for (const [name, prompt, event, status] of [
-  ['foreground content check', 'Check my page.', blocked, 502],
+  ['foreground content check', 'Check my page.', blocked, 400],
   ['suggestion transport error', suggestion, { type: 'error', payload: { message: 'Fixture transport error.' } }, 502],
   ['suggestion quota error', suggestion, { type: 'guardrail_blocked', payload: { code: 'usage_limit' } }, 429],
 ]) {

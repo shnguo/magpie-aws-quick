@@ -63,17 +63,17 @@ for (const event of [
   })
 }
 
-for (const [label, event] of [
+for (const [label, event, status = 502] of [
   ['an ordinary provider error', providerError],
   ['an expired login session', { type: 'error', payload: { message: 'Session expired' } }],
   ['an unscoped missing-thread error', { type: 'error', thread_id: '', payload: { code: 'ThreadNotFound' } }],
   ['an authorization error', { type: 'error', payload: { code: 'AccessDeniedException', message: 'Thread not found' } }],
-  ['a guardrail', { type: 'guardrail_blocked', payload: { message: 'Thread not found' } }],
+  ['a guardrail', { type: 'guardrail_blocked', payload: { message: 'Thread not found' } }, 400],
 ]) {
   test(label + ' does not trigger an internal replay', async t => {
     const { fake, request, body } = await continuation(t, [event])
     const failed = await request(body, options)
-    assert.equal(failed.status, 502)
+    assert.equal(failed.status, status)
     assert.equal(fake.state.userMessages.length, 2)
   })
 }

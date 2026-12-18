@@ -75,16 +75,16 @@ test('only real reasoning with no answer or tool activity qualifies for the diag
     ['client tool arguments', [thinking, { type: 'tool_arguments', payload: {
       tool_id: 'tool-1', tool_name: 'lookup_card', arguments: { id: 'R-18' },
     } }]],
-    ['guardrail after reasoning', [thinking], { type: 'guardrail_blocked', payload: { message: cause } }],
+    ['guardrail after reasoning', [thinking], { type: 'guardrail_blocked', payload: { message: cause } }, 400, 'content_filter'],
   ]
   let events
   const lines = []
   const { request, fake } = await startChatFixture(t, { script: () => events })
-  for (const [label, prefix, terminal = failure] of cases) {
+  for (const [label, prefix, terminal = failure, code = 502, type = 'api_error'] of cases) {
     events = [...prefix, terminal]
     const response = await request(body, { showQuickTools: false, diagnosticLog: line => lines.push(line) })
-    assert.equal(response.status, 502, label)
-    assert.deepEqual((await response.json()).error, { message: cause, type: 'api_error', code: 502 }, label)
+    assert.equal(response.status, code, label)
+    assert.deepEqual((await response.json()).error, { message: cause, type, code }, label)
   }
   assert.equal(fake.state.userMessages.length, cases.length)
   assert.ok(lines.every(line => !line.includes(explanation)))
