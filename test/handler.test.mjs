@@ -410,6 +410,53 @@ test('an oversized optional-tool turn keeps a call format and retries missing sc
   assert.match(followup.payload.text, /"required":\["query"\]/)
 })
 
+test('a schema larger than a whole frame keeps its outline and costs only the usual reminder on later turns', async () => {
+  const small = { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }
+  const large = { ...small, properties: {
+    ...small.properties, limit: { type: 'integer' },
+    resource_type: { type: 'string', enum: Array.from({ length: 4096 }, (_, i) => 'resource-type-' + i) },
+  } }
+  assert.ok(escapedBytes(JSON.stringify(large)) > UPSTREAM_TEXT_LIMIT)
+
+  async function conversation(parameters) {
+    const sessions = createSessionStore()
+    const messages = [], turns = []
+    const tools = [{ name: 'lookup', parameters }]
+    for (const content of ['Find a resource.', 'Continue.', 'Look again.', 'Any more?']) {
+      messages.push({ role: 'user', content })
+      const res = await req({ messages, tools }, { sessions })
+      assert.equal(res.status, 200)
+      const reply = (await res.json()).choices[0].message
+      messages.push(reply)
+      const { threadId, payload } = fake.state.userMessages.at(-1)
+      assert.ok(frameBytes(threadId, payload) <= UPSTREAM_TEXT_LIMIT)
+      const { entry } = sessions.findEntry(e => e.threadId === threadId)
+      turns.push({
+        threadId, text: payload.text, reply: reply.content,
+        pending: !!entry.needsToolSpecs, coverage: structuredClone(entry.toolCoverage),
+      })
+    }
+    return turns
+  }
+
+  const [, ...controlFollowups] = await conversation(small)
+  const [first, ...followups] = await conversation(large)
+  assert.match(first.text, /partial outline: \{id: string/)
+  assert.doesNotMatch(first.text, /resource-type-/)
+  assert.match(first.reply, /sent 1 parameter schema as an outline/)
+  assert.equal(first.pending, true)
+  for (const [i, turn] of followups.entries()) {
+    const control = controlFollowups[i]
+    assert.equal(turn.threadId, first.threadId)
+    assert.equal(control.pending, false)
+    assert.match(control.text, /\[Client tool calling — reminder\]/)
+    assert.equal(turn.text, control.text)
+    assert.deepEqual(turn.coverage, first.coverage)
+    assert.equal(turn.pending, true)
+    assert.doesNotMatch(turn.reply, /> Magpie /)
+  }
+})
+
 test('descriptions and per-turn choices reuse the thread and refresh just the affected tools', async () => {
   const f = await startFakeQuick({ script: payload => payload.text.includes('requires the client tool "pick"')
     ? [{ type: 'text_delta', payload: { delta: '<tool_call>{"name":"pick","arguments":{"key":"ok"}}</tool_call>' } },
