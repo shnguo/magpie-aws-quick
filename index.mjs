@@ -32,6 +32,7 @@
  *   channel      WS channel hint (beta|prod)
  *   sessionReuse continue Quick threads across turns (default true)
  *   attachOversizedResultsOnReuse  upload overflowing client tool results to the current Quick workspace (default false)
+ *   rejectOversizedImages  reject current images over the upload limits before sending a partial turn (default false)
  *   sessionTtlMs forget a cached thread state after this long unused (default 86400000 = 24h)
  *   sessionMax   at most this many cached thread states (default 200)
  *   sessionDir   where OAuth sessions are stored (default: platform config dir)

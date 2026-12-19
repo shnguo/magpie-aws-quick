@@ -243,6 +243,11 @@ when calling magpie.exe directly.
 - **sseKeepaliveMs** sets how long a streaming response can stay silent before sending an SSE comment. The default is 15,000 milliseconds. Set it to 0 to disable comments. The standalone proxy accepts the same value through **QUICK_SSE_KEEPALIVE_MS**.
 - **attachOversizedResultsOnReuse** is off by default. Set it to the JSON boolean **true** to send client tool results that would otherwise be shortened on a reused thread as a text attachment. The standalone proxy accepts **QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE=1**.
   This uploads the complete affected results and their call arguments to that thread’s Quick cloud workspace. Results that fit stay inline. A blocked or failed upload returns an error before sending the turn. The option leaves fresh-thread delivery unchanged.
+- **rejectOversizedImages** is off by default. To let a client resize images and retry, add **"rejectOversizedImages": true** to your existing plugin options. For the standalone proxy, set **QUICK_REJECT_OVERSIZED_IMAGES=1**.
+  The adapter checks the current turn, including images in tool results, before uploading anything or sending a chat message. Images that fit inline do not count against upload limits.
+  - An upload over **3 MiB** or a batch over **5 MiB** in decoded bytes returns HTTP 413 with **image_too_large**. Resize the image or split the batch.
+  - More than **four uploads** returns HTTP 400 with **too_many_images**. Split the batch across turns.
+  - A gateway can rewrite the error code or send the original images to a configured fallback provider. Check your fallback settings before enabling this option. The error message also includes the reason and limit.
 - `headerWaitMs` (default `10000`): streaming requests return response headers
   after Quick's first output **or** this long, whichever comes first — Quick
   can sit silent while its own tools run, and gateways cap how long they wait
@@ -328,8 +333,10 @@ browser or in a private/incognito window, without signing out of the others.
   Quick's own attachment flow and land in the account's cloud session
   workspace — the same place the Quick app puts them. Remote URLs and
   non-image files (`file`/`input_file` parts) are still unsupported; a
-  failed upload falls back to a note telling the model the image is
-  missing. Cloud upload works on direct sessions (OAuth / Credential Manager
+  skipped or failed upload normally adds a note for the model. With
+  **rejectOversizedImages** enabled, local upload limits on the current turn
+  return an error instead. Historical images and upload failures keep the note.
+  Cloud upload works on direct sessions (OAuth / Credential Manager
   sign-in) and on the local-outpost fallback: outpost sessions carry the same
   `id_token` / `ws_host`, which is all the upload flow needs (verified live).
 - **Sampling params**: `temperature` etc. don't exist in the protocol and are

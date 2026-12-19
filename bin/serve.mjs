@@ -11,6 +11,7 @@
 //   QUICK_AGENT_ZIP=…                   # explicit resources/agent.zip to extract
 //   QUICK_SESSION_REUSE=0               # send every request on a fresh Quick thread
 //   QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE=1  # attach results that would be clipped on reused threads
+//   QUICK_REJECT_OVERSIZED_IMAGES=1  # return a client error when current images exceed upload limits
 //   QUICK_SESSION_TTL_MS=1800000  QUICK_SESSION_MAX=200
 //   QUICK_SSE_KEEPALIVE_MS=15000        # 0 disables idle stream comments
 import { createServer } from 'node:http'
@@ -85,6 +86,7 @@ if (isMain) {
   if (process.env.QUICK_BUILD_STAGE) options.buildStage = process.env.QUICK_BUILD_STAGE
   if (process.env.QUICK_SSE_KEEPALIVE_MS) options.sseKeepaliveMs = process.env.QUICK_SSE_KEEPALIVE_MS
   options.attachOversizedResultsOnReuse = process.env.QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE === '1'
+  options.rejectOversizedImages = process.env.QUICK_REJECT_OVERSIZED_IMAGES === '1'
   const reuse = !/^(0|false|off|no)$/i.test(process.env.QUICK_SESSION_REUSE ?? '')
   const sessions = reuse
     ? createSessionStore({
