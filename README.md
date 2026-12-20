@@ -124,6 +124,28 @@ is only used when both content tiers fail.
   survives plugin reloads. If Quick explicitly reports a missing or expired
   thread before generation starts, the adapter retries once on a fresh thread.
 
+#### Reusing a thread with changing timestamps
+
+Keep agent instructions and permission rules in **system** or **developer**
+messages. The plugin matches their combined text exactly, including whitespace.
+Updating a timestamp there prevents reuse of the previous Quick thread, even
+with the same gateway session ID.
+
+Put changing facts such as the current time in the **new user message**.
+For the first request, send just the first two messages below. For the
+follow-up, keep those messages unchanged and append the actual assistant
+reply and the new question.
+
+    {
+      "model": "smart",
+      "messages": [
+        {"role": "system", "content": "Report elapsed time in whole minutes."},
+        {"role": "user", "content": "The job started at 09:00 UTC. It is now 09:12 UTC. How long has it run?"},
+        {"role": "assistant", "content": "12 minutes."},
+        {"role": "user", "content": "It is now 09:17 UTC. How long has it run?"}
+      ]
+    }
+
 ### Models: agent_mode, not model ids
 
 Quick's `user_message` selects a tier via `agent_mode`; the server routes to a
