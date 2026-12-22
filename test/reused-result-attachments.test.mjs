@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { once } from 'node:events'
 import { test } from 'node:test'
-import { createProxyServer } from '../bin/serve.mjs'
+import { startChatClient } from './helpers/chat-client.mjs'
 import { frameBytes, UPSTREAM_TEXT_LIMIT } from '../lib/translate.mjs'
 import { startChatFixture } from './helpers/chat-fixture.mjs'
 
@@ -13,13 +12,7 @@ const user = content => ({ role: 'user', content })
 const output = 'HEAD' + 'x'.repeat(39_994) + 'MID!' + 'y'.repeat(39_996) + 'TAIL'
 const call = path => '<tool_call>' + JSON.stringify({ name: 'read', arguments: { path } }) + '</tool_call>'
 
-async function start(t, { values = [output], expired = false } = {}) {
-  let turn = 0
-  const { request, fake, outpostMgr, sessions } = await startChatFixture(t, { script: () => {
-    if (++turn === 2 && expired) return [{ type: 'error', payload: { message: 'thread expired' } }]
-    const text = turn === 1 ? values.map((_, i) => call('report-' + i)).join('') : 'Received.'
-    return [{ type: 'message_complete', payload: { text } }]
-  } })
+function uploadFixture() {
   const files = []
   const options = {
     attachOversizedResultsOnReuse: true,
@@ -41,6 +34,17 @@ async function start(t, { values = [output], expired = false } = {}) {
       }
     },
   }
+  return { files, options }
+}
+
+async function start(t, { values = [output], expired = false } = {}) {
+  let turn = 0
+  const { request, fake, outpostMgr, sessions } = await startChatFixture(t, { script: () => {
+    if (++turn === 2 && expired) return [{ type: 'error', payload: { message: 'thread expired' } }]
+    const text = turn === 1 ? values.map((_, i) => call('report-' + i)).join('') : 'Received.'
+    return [{ type: 'message_complete', payload: { text } }]
+  } })
+  const { files, options } = uploadFixture()
   const messages = [user('Read the reports.')]
   const first = await request({ model: 'smart', messages, tools }, options)
   const assistant = (await first.json()).choices[0].message
@@ -225,28 +229,31 @@ test('a sign-in change during preparation stops the upload and leaves the origin
 })
 
 test('the standalone proxy isolates attachments and sockets across sign-ins on one outpost', async t => {
-  const { options, frames, outpostMgr, sessions, messages, files, fake } = await start(t)
-  const outpost = await outpostMgr.ensure()
-  const original = outpost.session
-  let actor = 'other'
-  outpost.session = async () => ({ ...await original(), actor_arn: actor, id_token: 'test-token' + actor })
+  const { options, files } = uploadFixture()
   const auth = []
-  const server = createProxyServer({ outpostMgr, sessions, options: {
-    ...options, identity: 'test-account', log: () => {},
+  let turn = 0
+  const { chat, fake, outpostMgr } = await startChatClient(t, 'http', () => [
+    { type: 'message_complete', payload: { text: ++turn === 1 ? call('report-0') : 'Received.' } },
+  ], {
+    ...options, identity: 'test-account',
     fetchImpl: (url, init) => {
       auth.push(init.headers.Authorization)
       return options.fetchImpl(url, init)
     },
-  } })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }))
-  // First send the result on a different account, then resume the original.
+  })
+  const frames = fake.state.userMessages
+  const outpost = await outpostMgr.ensure()
+  const original = outpost.session
+  let actor = ''
+  outpost.session = async () => ({ ...await original(), actor_arn: actor, id_token: 'test-token' + actor })
+  // Seed and resume via the same HTTP path so all turns use the proxy's account binding.
+  const messages = [user('Read the reports.')]
+  const first = await chat({ messages, tools })
+  const assistant = (await first.json()).choices[0].message
+  messages.push(assistant, { role: 'tool', tool_call_id: assistant.tool_calls[0].id, content: output })
   for (const next of ['other', '']) {
     actor = next
-    const response = await fetch('http://127.0.0.1:' + server.address().port + '/v1/chat/completions', {
-      method: 'POST', body: JSON.stringify({ model: 'smart', messages, tools, stream: true }),
-    })
+    const response = await chat({ messages, tools, stream: true })
     assert.equal(response.status, 200)
     assert.match(await response.text(), /Received\./)
     assert.deepEqual(auth.splice(0), Array(3).fill('Bearer test-token' + actor))

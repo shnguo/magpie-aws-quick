@@ -70,12 +70,12 @@ Quick 在服务端按 `thread_id` 保存会话历史，而 OpenAI 客户端每�
   严格哈希链会断。此时按位置无关的锚点匹配：我们上一条回复的回显，加上
   它之前的三条消息的内容哈希。修剪造成的位置漂移不影响判定；尾部被
   改写过则仍正确地新建 thread。
-- **网关会话键** —— 最后兜底：网关会在同一对话的每个请求上打上稳定的
-  会话 id（magpie 的 `x-magpie-session` 头；pi 等 OpenAI 客户端也会发
-  自己的 session-affinity 头）。历史压缩后，工具结果需要匹配该 thread 发出的
-  调用 ID。普通文本追问则需要用上一条助手回复唯一识别出该 thread。
-
-层级顺序很重要：内容匹配命中永远优先，会话键只在前两级都失败时启用。
+- **网关会话键**。历史压缩后，如果前两种内容匹配都未命中，插件和独立代理可以用会话 ID 续接。
+  每次请求都带上 **X-Magpie-Session**，同一对话沿用同一个 ID，不同对话使用不同 ID。
+  如果该请求头为空或缺失，两个入口都会依次检查 session_id、X-Session-ID、X-Session-Affinity、
+  X-Client-Request-ID、X-Thread-ID、X-Conversation-ID，使用第一个非空值。
+  工具结果必须匹配该会话发出的调用 ID。普通文本追问需要用上一条助手回复唯一识别原会话。
+  独立代理按 Quick 账号隔离会话。若 Quick 未提供用户标识，令牌变化后会新建会话。
 
 - **scope 隔离** —— 哈希链按 `H(账号, agent_mode, system prompt)` 命名空间
   隔离：换账号、换模型或改 system prompt，都会透明地新建 thread，而不是续接到

@@ -20,10 +20,10 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { handleChatCompletions, handleModels } from '../lib/handler.mjs'
 import { createOutpostManager } from '../lib/outpost.mjs'
-import { createSessionStore, SESSION_DEFAULTS } from '../lib/sessions.mjs'
+import { createSessionStore, sessionKeyFromHeaders, SESSION_DEFAULTS } from '../lib/sessions.mjs'
 
 export function createProxyServer({ options = {}, token = '', outpostMgr, sessions } = {}) {
-  const handlerOptions = { ...options, diagnosticLog: options.log ?? (line => console.error(line)) }
+  const handlerOptions = { ...options, bindProxyAccount: true, diagnosticLog: options.log ?? (line => console.error(line)) }
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://local')
@@ -53,9 +53,10 @@ export function createProxyServer({ options = {}, token = '', outpostMgr, sessio
           return res.end(JSON.stringify({ error: { message: 'request body must be JSON', type: 'invalid_request_error' } }))
         }
         const effortHeader = req.headers['x-magpie-effort']
+        const sessionKey = sessionKeyFromHeaders(name => req.headers[name]) ?? handlerOptions.sessionKey
         out = await handleChatCompletions({
           body, outpostMgr, signal: ac.signal, sessions,
-          options: { ...handlerOptions, callerAgent: req.headers['x-magpie-caller-agent'] },
+          options: { ...handlerOptions, sessionKey, callerAgent: req.headers['x-magpie-caller-agent'] },
           effortHeader: typeof effortHeader === 'string' ? effortHeader : undefined,
         })
       } else {

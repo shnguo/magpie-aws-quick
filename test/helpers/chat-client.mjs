@@ -17,8 +17,8 @@ export async function startChatClient(t, client, script, options = {}) {
     send = fetch
     url = 'http://127.0.0.1:' + server.address().port + '/v1/chat/completions'
   }
-  const chat = body => send(url, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'smart', ...body }),
+  const chat = (body, headers = {}) => send(url, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ model: 'smart', ...body }),
   })
   return { ...fixture, chat }
 }

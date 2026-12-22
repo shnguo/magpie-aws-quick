@@ -85,15 +85,17 @@ continuations through three tiers, most precise first:
   plugin then matches position-independent anchors: the echo of our own
   last reply plus the three messages that preceded it. Position drift
   from trimming doesn't matter; a rewritten tail still starts fresh.
-- **Gateway session key** — as a last resort, a stable session id the
-  gateway stamps on every request of a chat (magpie's
-  `x-magpie-session` header; OpenAI clients like pi also send their own
-  session-affinity headers) helps recover a compacted conversation. For a tool
-  result, the call ID must belong to that thread. For a text follow-up, the
-  last assistant reply must identify the thread unambiguously.
+- **Gateway session key.** If both content checks miss after compaction, the
+  plugin and standalone proxy can use a stable chat ID. Send the same
+  **X-Magpie-Session** value on each request in a chat. Give each new chat its
+  own ID. If that header is blank or absent, both check session_id, X-Session-ID,
+  X-Session-Affinity, X-Client-Request-ID, X-Thread-ID and X-Conversation-ID
+  in order, using the first nonblank value.
+  A tool result must answer a call from that thread. For a text follow-up, the
+  last assistant reply must identify the thread unambiguously. The proxy
+  separates Quick accounts. If Quick supplies no actor ID, a token change
+  starts a fresh thread.
 
-Tier order matters: verified content matches always win; the session key
-is only used when both content tiers fail.
 - **Scope isolation** — the chain is namespaced by
   `H(account, agent_mode, system prompt)`: switching accounts, models or
   system prompt starts a fresh thread rather than resuming a stale one.
