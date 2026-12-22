@@ -311,7 +311,7 @@ test('pickImages upload caps: count, per-image size and total bytes', () => {
   assert.equal(r.toUpload.length, MAX_UPLOADS)
   assert.equal(r.skipped, 1) // the 5th upload is over the per-turn cap
 
-  // a single image over 3 MiB decoded never uploads
+  // A single image one byte over the decoded cap never uploads.
   const huge = b64(MAX_UPLOAD_IMAGE_BYTES + 1)
   const r2 = pickImages([{ role: 'user', content: [imgPart(huge)] }], 1024, { upload: true })
   assert.equal(r2.toUpload.length, 0)
@@ -321,10 +321,11 @@ test('pickImages upload caps: count, per-image size and total bytes', () => {
   const r3 = pickImages([{ role: 'user', content: [imgPart(atCap)] }], 1024, { upload: true })
   assert.equal(r3.toUpload.length, 1)
 
-  // total decoded budget: two ~2.6 MiB images exceed 5 MiB together
-  const two = b64(Math.floor(MAX_UPLOAD_TOTAL_BYTES / 2) + 1024)
-  const r4 = pickImages([{ role: 'user', content: [imgPart(two), imgPart(two)] }], 1024, { upload: true })
-  assert.equal(r4.toUpload.length, 1)
+  // Force every image through the upload path to isolate the combined limit.
+  const half = b64(MAX_UPLOAD_TOTAL_BYTES / 2)
+  const content = [imgPart(half), imgPart(half), imgPart(b64(1))]
+  const r4 = pickImages([{ role: 'user', content }], 0, { upload: true })
+  assert.equal(r4.toUpload.length, 2)
   assert.equal(r4.skipped, 1)
 })
 

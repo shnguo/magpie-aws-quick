@@ -271,7 +271,7 @@ when calling magpie.exe directly.
   This uploads the complete affected results and their call arguments to that thread’s Quick cloud workspace. Results that fit stay inline. A blocked or failed upload returns an error before sending the turn. The option leaves fresh-thread delivery unchanged.
 - **rejectOversizedImages** is off by default. To let a client resize images and retry, add **"rejectOversizedImages": true** to your existing plugin options. For the standalone proxy, set **QUICK_REJECT_OVERSIZED_IMAGES=1**.
   The adapter checks the current turn, including images in tool results, before uploading anything or sending a chat message. Images that fit inline do not count against upload limits.
-  - An upload over **3 MiB** or a batch over **5 MiB** in decoded bytes returns HTTP 413 with **image_too_large**. Resize the image or split the batch.
+  - An upload over **10 MiB** or a batch over **20 MiB** in decoded bytes returns HTTP 413 with **image_too_large**. Resize the image or split the batch.
   - More than **four uploads** returns HTTP 400 with **too_many_images**. Split the batch across turns.
   - A gateway can rewrite the error code or send the original images to a configured fallback provider. Check your fallback settings before enabling this option. The error message also includes the reason and limit.
 - `headerWaitMs` (default `10000`): streaming requests return response headers
@@ -354,8 +354,8 @@ browser or in a private/incognito window, without signing out of the others.
   already started. Claude Code’s optional prompt suggestions can still be silent.
 - **Images: small ones inline, larger ones uploaded.** Inline images (`data:`
   URLs, Anthropic base64 blocks, images inside tool results) that fit the
-  frame go as `user_message.attachments` base64; bigger ones (up to 3 MiB
-  each, 4 per turn, 5 MiB total, inline data only) are uploaded through
+  frame go as `user_message.attachments` base64; bigger ones (up to 10 MiB
+  each, 4 per turn, 20 MiB total, inline data only) are uploaded through
   Quick's own attachment flow and land in the account's cloud session
   workspace — the same place the Quick app puts them. Remote URLs and
   non-image files (`file`/`input_file` parts) are still unsupported; a

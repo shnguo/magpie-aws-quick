@@ -49,8 +49,8 @@ for (const client of ['plugin', 'http']) for (const stream of [false, true]) {
     const { uploads, fetchImpl } = cloud()
     const { fake, chat } = await startChatClient(t, client, () => complete(), { ...strict, fetchImpl, headerWaitMs: 1 })
     const send = (...parts) => chat({ model: 'advanced', stream, messages: [user(...parts)] })
-    await expectLimit(await send(image(80000), image(3 * MiB + 1)), 3)
-    await expectLimit(await send(image(3 * MiB), image(2 * MiB + 1)), 5)
+    await expectLimit(await send(image(80000), image(10 * MiB + 1)), 10)
+    await expectLimit(await send(image(10 * MiB), image(9 * MiB + 1), image(MiB)), 20)
     await expectLimit(await send(...Array.from({ length: 5 }, () => image(80000))), 'count')
     assert.deepEqual(uploads, [])
     assert.equal(fake.state.userMessages.length, 0)
@@ -69,26 +69,27 @@ for (const client of ['plugin', 'http']) for (const stream of [false, true]) {
     const send = n => chat({ tools, stream, messages: [...messages, reply, {
       role: 'tool', tool_call_id: reply.tool_calls[0].id, content: [image(n)],
     }] })
-    await expectLimit(await send(Math.round(3.89 * MiB)), 3)
+    await expectLimit(await send(10 * MiB + 1), 10)
     assert.equal(fake.state.userMessages.length, 1)
     assert.deepEqual(uploads, [])
-    const response = await send(80000)
+    const retrySize = Math.round(3.89 * MiB)
+    const response = await send(retrySize)
     assert.equal(response.status, 200)
     if (stream) assert.equal((await readChunks(response)).at(-1).choices[0].finish_reason, 'stop')
     else assert.equal((await response.json()).choices[0].message.content, 'received')
     const [a, b] = fake.state.userMessages
     assert.equal(fake.state.userMessages.length, 2)
     assert.equal(a.threadId, b.threadId)
-    assert.deepEqual(uploads, [80000])
+    assert.deepEqual(uploads, [retrySize])
     assert.deepEqual(delivered, ['files/upload/' + a.threadId])
-    assert.deepEqual(b.payload.attachments.map(a => a.size), [80000])
+    assert.deepEqual(b.payload.attachments.map(a => a.size), [retrySize])
   })
 }
 
 test('exact per-image, total and upload-count limits permit extra inline images', async t => {
   const { fetchImpl, uploads } = cloud()
   const { fake, request } = await startChatFixture(t, { script: () => complete() })
-  for (const sizes of [[3 * MiB, 2 * MiB], [MiB, MiB, MiB, 2 * MiB]]) {
+  for (const sizes of [[10 * MiB, 10 * MiB], [5 * MiB, 5 * MiB, 5 * MiB, 5 * MiB]]) {
     const response = await request({ messages: [user(image(60), ...sizes.map(image))] }, { ...strict, fetchImpl })
     assert.equal(response.status, 200)
     assert.deepEqual(uploads.splice(0), sizes)
@@ -107,12 +108,12 @@ test('the real frame budget decides which images count as uploads before delayed
   const { uploads, fetchImpl } = cloud()
   const options = { ...strict, fetchImpl, identity: t.name, headerWaitMs: 5 }
   const system = { role: 'system', content: 'S'.repeat(32 * 1024) }
-  const messages = [system, user(image(3 * MiB), image(2 * MiB), image(22000))]
-  await expectLimit(await request({ model: 'advanced', stream: true, messages }, options), 5)
+  const messages = [system, user(image(10 * MiB), image(10 * MiB), image(22000))]
+  await expectLimit(await request({ model: 'advanced', stream: true, messages }, options), 20)
   assert.deepEqual(uploads, [])
   assert.equal(fake.state.userMessages.length, 0)
   assert.equal((await request({ model: 'advanced', messages: messages.slice(1) }, options)).status, 200)
-  assert.deepEqual(uploads, [3 * MiB, 2 * MiB])
+  assert.deepEqual(uploads, [10 * MiB, 10 * MiB])
 })
 
 test('the exact budget can reject a fifth upload after claiming a thread and restore it for retry', async t => {
@@ -136,27 +137,27 @@ test('the exact budget can reject a fifth upload after claiming a thread and res
 test('Responses, nested Anthropic tool results and unpadded base64 use decoded bytes', async t => {
   const { fake, request } = await startChatFixture(t, { script: () => complete() })
   const { uploads, fetchImpl } = cloud()
-  const large = data(3 * MiB + 1)
+  const large = data(10 * MiB + 1)
   for (const part of [
     { type: 'input_image', image_url: 'data:image/png;base64,' + large.replace(/=+$/, '') },
     { type: 'image', data: large, mimeType: 'image/png' },
     { type: 'tool_result', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: large } }] },
   ]) {
-    await expectLimit(await request({ messages: [user(part)] }, { ...strict, fetchImpl }), 3)
+    await expectLimit(await request({ messages: [user(part)] }, { ...strict, fetchImpl }), 10)
   }
   assert.equal(fake.state.userMessages.length, 0)
   assert.deepEqual(uploads, [])
 })
 
-test('wrapped base64 at exactly 3 MiB uploads unchanged without rewriting the caller message', async t => {
+test('wrapped base64 at exactly 10 MiB uploads unchanged without rewriting the caller message', async t => {
   const { request } = await startChatFixture(t, { script: () => complete() })
   const { uploads, fetchImpl } = cloud()
-  const encoded = data(3 * MiB)
+  const encoded = data(10 * MiB)
   const wrapped = encoded.slice(0, 76) + '\r\n' + encoded.slice(76) + '\n'
   const part = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: wrapped } }
   const response = await request({ messages: [user(part)] }, { ...strict, fetchImpl })
   assert.equal(response.status, 200)
-  assert.deepEqual(uploads, [3 * MiB])
+  assert.deepEqual(uploads, [10 * MiB])
   assert.equal(part.source.data, wrapped)
 })
 
@@ -180,10 +181,13 @@ test('old images and remote URLs keep their omission note without displacing the
   const { fake, request } = await startChatFixture(t, { script: () => complete() })
   const { uploads, fetchImpl } = cloud()
   const remote = { type: 'image_url', image_url: { url: 'https://example.invalid/example.png' } }
-  const messages = [user(image(3 * MiB + 1), image(3 * MiB)), { role: 'ai', content: 'ok' }, user(remote, image(3 * MiB))]
+  const messages = [
+    user(image(10 * MiB + 1), image(2 * MiB)), { role: 'ai', content: 'ok' },
+    user(remote, image(10 * MiB), image(9 * MiB)),
+  ]
   const response = await request({ messages }, { ...strict, fetchImpl })
   assert.equal(response.status, 200)
-  assert.deepEqual(uploads, [3 * MiB])
+  assert.deepEqual(uploads, [10 * MiB, 9 * MiB])
   assert.match(fake.state.userMessages[0].payload.text, /3 image\(s\) not delivered/)
 })
 
@@ -201,7 +205,7 @@ test('policy blocks and network failures never ask the client to resize', async 
 
 test('only the boolean plugin option enables rejection, never the request body', async t => {
   const { fake, request } = await startChatFixture(t, { script: () => complete() })
-  const messages = [user(image(3 * MiB + 1))]
+  const messages = [user(image(10 * MiB + 1))]
   for (const value of [undefined, false, 'true', 1]) {
     const response = await request({ messages, rejectOversizedImages: true }, { rejectOversizedImages: value })
     assert.equal(response.status, 200)
