@@ -41,6 +41,7 @@
  *   headerWaitMs  streaming: send headers after this long even before first output (default 10000; 0 = wait for output)
  *   idleTimeoutMs abort a turn with no Quick progress for this long (default 300000; 0 = off); keepalives don't count
  *   showQuickTools surface Quick's own tool_start events as [Quick: name] reasoning lines (default true)
+ *   webSearch true defers to Quick with optional tools and no client web search. False disables built-in search on every turn.
  *   stableDeviceId direct sessions send a stable per-account device id as outpostId, like the desktop (default true; false = empty)
  *   log          function(line) for plugin diagnostics
  *

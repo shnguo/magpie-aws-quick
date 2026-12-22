@@ -119,6 +119,14 @@ test('the automatic continuation preserves disabled search when tool choice is n
   assert.deepEqual(fake.state.userMessages.map(m => m.payload.web_search_enabled), [false, false])
 })
 
+test('the automatic continuation keeps optional local tools on the same search policy', async t => {
+  let turn = 0
+  const { fake, request } = await startChatFixture(t, { script: () => [complete(++turn === 1 ? tail : 'File updated.')] })
+  const reply = await readReply(await request({ messages: history, tools }, { webSearch: true }), false)
+  assert.equal(reply.message.content, 'File updated.')
+  assert.deepEqual(fake.state.userMessages.map(m => m.payload.web_search_enabled), [undefined, undefined])
+})
+
 test('a replay followed by useful output in the same Quick reply needs no additional turn', async t => {
   const { fake, request } = await startChatFixture(t, { script: () => [
     delta('  ' + tail.slice(0, 3)), delta(tail.slice(3) + '\n' + tail + '\nChecking the result.\n' + bash), complete(''),

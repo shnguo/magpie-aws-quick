@@ -12,6 +12,7 @@
 //   QUICK_SESSION_REUSE=0               # send every request on a fresh Quick thread
 //   QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE=1  # attach results that would be clipped on reused threads
 //   QUICK_REJECT_OVERSIZED_IMAGES=1  # return a client error when current images exceed upload limits
+//   QUICK_WEB_SEARCH=1            # let Quick decide with optional local tools, 0 disables built-in search
 //   QUICK_SESSION_TTL_MS=1800000  QUICK_SESSION_MAX=200
 //   QUICK_SSE_KEEPALIVE_MS=15000        # 0 disables idle stream comments
 import { createServer } from 'node:http'
@@ -87,6 +88,8 @@ if (isMain) {
   if (process.env.QUICK_SSE_KEEPALIVE_MS) options.sseKeepaliveMs = process.env.QUICK_SSE_KEEPALIVE_MS
   options.attachOversizedResultsOnReuse = process.env.QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE === '1'
   options.rejectOversizedImages = process.env.QUICK_REJECT_OVERSIZED_IMAGES === '1'
+  if (process.env.QUICK_WEB_SEARCH === '1') options.webSearch = true
+  if (process.env.QUICK_WEB_SEARCH === '0') options.webSearch = false
   const reuse = !/^(0|false|off|no)$/i.test(process.env.QUICK_SESSION_REUSE ?? '')
   const sessions = reuse
     ? createSessionStore({

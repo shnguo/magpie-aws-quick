@@ -220,6 +220,8 @@ Quick 提供会话计数时，卡片还会显示滚动五小时窗口已用的�
 时会保留这些双引号。
 
 - 在 **claudeChatAgentIds** 中，把各 Quick 用户的 actor ARN 映射到该用户已发布的智能体 ID。Claude Code 和 Claude Desktop 会话使用对应智能体，每个智能体使用独立的 Quick 会话。其他客户端、未配置的账号和权限审查继续使用提供方默认设置。
+- **webSearch** 控制 Quick 内置的联网搜索。默认情况下，只要客户端提供了工具，适配器就会关闭内置搜索。在现有选项中加入 **"webSearch": true** 后，客户端提供 Read 等可选工具时，是否联网搜索由 Quick 自身的设置决定。设为 **false** 可始终关闭内置搜索。独立代理支持 **QUICK_WEB_SEARCH=1** 和 **QUICK_WEB_SEARCH=0**。
+  WebSearch、web_search 等客户端搜索工具优先。即使启用了此选项，强制调用工具、明确禁用工具、权限审核和后台输入建议也会关闭内置搜索。
 - **sseKeepaliveMs** 设置流式响应静默多久后发送一条 SSE 注释，默认 15,000 毫秒。设为 0 可关闭。独立代理通过 **QUICK_SSE_KEEPALIVE_MS** 接受同一设置。
 - **attachOversizedResultsOnReuse** 默认关闭。将它设为 JSON 布尔值 **true** 后，复用线程时原本会被截短的客户端工具结果将通过文本附件发送。独立代理可设置 **QUICK_ATTACH_OVERSIZED_RESULTS_ON_REUSE=1**。
   适配器会把这些结果的完整内容和对应的调用参数上传到当前线程的 Quick 云端工作区。能放进消息的结果仍随消息发送。上传被拦截或失败时，适配器会返回错误，暂停发送本轮消息。新建线程的处理方式保持不变。

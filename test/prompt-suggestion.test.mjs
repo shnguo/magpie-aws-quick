@@ -61,6 +61,17 @@ async function send(request, messages, tools) {
   return body.choices[0].message
 }
 
+test('a background prompt suggestion cannot start a built-in search with webSearch enabled', async t => {
+  const { fake, outpostMgr, sessions } = await startChatFixture(t, { script: () => complete('Preview the page.') })
+  const quick = _internal.makeFetch(outpostMgr, { webSearch: true }, sessions)
+  const response = await quick('http://quick.test/v1/chat/completions', {
+    method: 'POST', headers: { 'x-magpie-caller-agent': 'claude-desktop' },
+    body: JSON.stringify({ messages: [user(suggestion)], tools: [read] }),
+  })
+  assert.equal(response.status, 200)
+  assert.equal(fake.state.userMessages[0].payload.web_search_enabled, false)
+})
+
 test('a Claude prompt suggestion gets the foreground transcript without advancing its Quick thread', async t => {
   const initial = user('Inspect the requested page.')
   const follow = user('What was its page code?')

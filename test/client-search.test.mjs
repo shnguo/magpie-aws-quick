@@ -9,6 +9,7 @@ import { createSessionStore } from '../lib/sessions.mjs'
 import { createToolCatalog } from '../lib/tools.mjs'
 import { latestToolResults } from '../lib/translate.mjs'
 import { startChatFixture } from './helpers/chat-fixture.mjs'
+import { startChatClient, readChunks } from './helpers/chat-client.mjs'
 
 const fn = (name, field = 'query') => ({ type: 'function', function: { name, parameters: {
   type: 'object', properties: { [field]: { type: 'string' } }, required: [field],
@@ -16,6 +17,78 @@ const fn = (name, field = 'query') => ({ type: 'function', function: { name, par
 const user = content => ({ role: 'user', content })
 const complete = text => ({ type: 'message_complete', payload: { text } })
 const toolTag = (name, args) => '<tool_call>' + JSON.stringify({ name, arguments: args }) + '</tool_call>'
+
+for (const client of ['plugin', 'http']) for (const stream of [false, true]) {
+  test(client + ' leaves optional local turns to Quick and keeps search calls client-owned, stream=' + stream, async t => {
+    let answer = 'Done.'
+    const { fake, chat } = await startChatClient(t, client, () => [complete(answer)], { webSearch: true })
+    const tools = [fn('Read', 'path')]
+    const messages = [user('Look up a public document.')]
+    const send = () => chat({ model: 'balanced', messages, tools, stream })
+    const first = await send()
+    assert.equal(first.status, 200)
+    if (stream) await readChunks(first)
+    else await first.json()
+    const one = fake.state.userMessages[0]
+    assert.equal(one.payload.agent_mode, 'balanced')
+    assert.equal(Object.hasOwn(one.payload, 'web_search_enabled'), false)
+    assert.match(one.payload.text, /Read/)
+    messages.push({ role: 'assistant', content: answer }, user('Use client search.'))
+    tools.push(fn('WebSearch'))
+    answer = toolTag('client_WebSearch', { query: 'sample' })
+    const second = await send()
+    const calls = stream
+      ? (await readChunks(second)).flatMap(c => c.choices[0].delta.tool_calls ?? [])
+      : (await second.json()).choices[0].message.tool_calls
+    assert.deepEqual(calls.map(c => c.function.name), ['WebSearch'])
+    const two = fake.state.userMessages[1]
+    assert.equal(two.threadId, one.threadId)
+    assert.equal(two.payload.web_search_enabled, false)
+    assert.match(two.payload.custom_prompt, /WebSearch is listed as client_WebSearch/)
+  })
+}
+
+test('only explicit host settings change built-in search defaults', async t => {
+  const { fake, request } = await startChatFixture(t, { script: () => [complete('Done.')] })
+  for (const webSearch of [undefined, 'true', 1, false, true]) {
+    for (const tools of [[], [fn('Read')]]) {
+      const response = await request({ messages: [user('Test')], tools, webSearch: true }, { webSearch })
+      assert.equal(response.status, 200)
+      const disabled = tools.length ? webSearch !== true : webSearch === false
+      assert.equal(fake.state.userMessages.at(-1).payload.web_search_enabled, disabled ? false : undefined)
+    }
+  }
+})
+
+test('opt-in respects client web search names without matching history management', async t => {
+  const { fake, request } = await startChatFixture(t, { script: () => [complete('Done.')] })
+  for (const name of ['web_search', 'WebSearch', 'WEB-SEARCH', 'mcp__brave__web_search', 'brave_web_search', 'web_search_preview', 'search_web', 'clear_web_search_history']) {
+    await request({ messages: [user('Test')], tools: [fn(name)], tool_choice: 'auto' }, { webSearch: true })
+    const { payload } = fake.state.userMessages.at(-1)
+    assert.equal(payload.web_search_enabled, name === 'clear_web_search_history' ? undefined : false, name)
+    if (name === 'clear_web_search_history') assert.doesNotMatch(payload.custom_prompt, /built-in web search/)
+  }
+  await request({ messages: [user('Test')], tools: [fn('Read'), { type: 'web_search_preview' }] }, { webSearch: true })
+  assert.equal(fake.state.userMessages.at(-1).payload.web_search_enabled, false)
+})
+
+test('forced, disabled and permission-review turns never opt into built-in search', async t => {
+  const { fake, request } = await startChatFixture(t, { script: () => [complete('Done.')] })
+  const options = { webSearch: true }
+  const messages = [user('Read.')]
+  for (const tool_choice of ['required', { type: 'any' }, { type: 'tool', name: 'Read' },
+    { type: 'function', function: { name: 'Read' } }, 'none', { type: 'none' }]) {
+    await request({ messages, tools: [fn('Read')], tool_choice }, options)
+    assert.equal(fake.state.userMessages.at(-1).payload.web_search_enabled, false)
+  }
+  await request({ messages, tool_choice: 'none' }, options)
+  await request({ messages: [
+    { role: 'system', content: 'You are a security monitor for autonomous AI coding agents. Report in a <block> field.' },
+    user('<transcript>fixture</transcript>'),
+  ] }, options)
+  assert.equal(fake.state.userMessages.length, 8)
+  assert.ok(fake.state.userMessages.every(({ payload }) => payload.web_search_enabled === false))
+})
 
 test('a forced client search restores its name and consumes the result on the same thread', async t => {
   let turns = 0
