@@ -210,9 +210,11 @@ The workable bridge (adopted by the plugin, verified end-to-end):
 
 1. Render OpenAI `tools[]` + `tool_choice` into a `[Tool-use convention]`
    instruction block appended to `user_message.payload.text` (there is no
-   system-prompt channel, so it has to ride in the body). Also set
-   `web_search_enabled:false` to reduce the model "answering first" with its
-   own web-search tool.
+   system-prompt channel, so it has to ride in the body). With client tools
+   the adapter normally sets **web_search_enabled** to **false**. With
+   **webSearch** enabled, an automatic turn without a client web search tool
+   omits the flag so Quick can apply its settings. Required calls, no-tool
+   choices, permission reviews and background suggestions keep search off.
 2. The model emits calls as plain text
    `<tool_call>{"name":…,"arguments":{…}}</tool_call>` (tags may split across
    `text_delta`s; the plugin does holdback parsing — see `lib/tools.mjs`).
