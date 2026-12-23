@@ -687,7 +687,7 @@ Magpie 0.1.7026 reloaded the plugin with webSearch set to true. The three accoun
 
 ## 2026-12-22
 
-Upstream main remains at [4b0e92b](https://github.com/httpdone/magpie-aws-quick/commit/4b0e92bdbb8d234f0cc84adc4bd777bf9b492168). The four open PRs (#68, #70, #74 and #75) retain their December 21 revisions. The following recommendation is pending.
+Upstream main remains at [4b0e92b](https://github.com/httpdone/magpie-aws-quick/commit/4b0e92bdbb8d234f0cc84adc4bd777bf9b492168). The four open PRs (#68, #70, #74 and #75) retain their December 21 revisions.
 
 ### Account switches during client tool calls
 
@@ -699,3 +699,7 @@ Upstream main remains at [4b0e92b](https://github.com/httpdone/magpie-aws-quick/
 **Keep Smart refusal handling unchanged.** The reporter suspects different treatment by account but provided no paired traces. Our [earlier live tests](https://github.com/shnguo/magpie-aws-quick/blob/af9dc3863046c38c77f0ea537ae3b13873c5b92a/docs/upstream-decisions.md#L128-L137) saw both success and refusal on one account with the same reported model. In fresh simulations with the Codex caller header, both accounts received the same Smart prompt and tool definition. With the Claude Desktop header, the fork also applied the [agent mapping](https://github.com/shnguo/magpie-aws-quick/commit/533b35532f14632ea88cb203df4a8bdeea655653) configured for each test account. Revisit [#25](https://github.com/httpdone/magpie-aws-quick/issues/25) with repeated, matched parent and subagent requests that record the active account, resolved model, tool list and thread reuse.
 
 The routing tests used simulated sign-ins and Quick endpoints in buffered and streaming modes. They establish which connection the adapter used. They do not show a live cross-account transfer or explain a model refusal. All 484 fork tests and 332 upstream tests passed on Node 26.14.0.
+
+**Approved and implemented on 2026-12-22** in [ccd0afe](https://github.com/shnguo/magpie-aws-quick/commit/ccd0afe9ce19b7e3feb0336f6c2abf10f258950b). The owner approved adapting the proxy’s login checks because switching accounts could send a tool result over the previous connection. An unexpired desktop token could also hide the switch from either entry point. The plugin and proxy now check the desktop login before each turn and stop if verification fails. Connection and thread reuse are independent of result attachments. A known user keeps the thread across token refreshes. Without a user ID, the fork uses a token hash to separate logins and starts fresh when the token changes. This isolates cached threads. A client can still include earlier messages in its request to the new account.
+
+With an unexpired session and two simulated Quick endpoints, the [previous plugin](https://github.com/shnguo/magpie-aws-quick/commit/78049fccf631232e1d416b96f7537005b366aa00) sent all 12 lookup_card results to the previous login. The updated plugin sent all 12 to the intended login and blocked all 12 signed-out requests. Tests covered both response modes, present and missing user IDs, and default, disabled and enabled attachments. Four separate OAuth checks and five persisted thread checks passed. All 495 fork tests passed on Node 22.23.4, 24.22.3 and 26.14.0. No live Quick requests or installed plugin changes were made. Smart refusal handling is unchanged.
