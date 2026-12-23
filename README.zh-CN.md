@@ -75,7 +75,12 @@ Quick 在服务端按 `thread_id` 保存会话历史，而 OpenAI 客户端每�
   如果该请求头为空或缺失，两个入口都会依次检查 session_id、X-Session-ID、X-Session-Affinity、
   X-Client-Request-ID、X-Thread-ID、X-Conversation-ID，使用第一个非空值。
   工具结果必须匹配该会话发出的调用 ID。普通文本追问需要用上一条助手回复唯一识别原会话。
-  独立代理按 Quick 账号隔离会话。若 Quick 未提供用户标识，令牌变化后会新建会话。
+
+- **切换账号** —— 无论是否启用工具结果附件，插件和独立代理都会在每轮发送前核对
+  当前登录的 Quick 账号，按账号隔离连接和缓存的会话 ID。若 Quick 确认是同一用户，刷新令牌后
+  仍可沿用原会话。若 Quick 未提供用户标识，令牌变化后会新建连接和会话。
+  核对登录状态失败时，插件和代理会停止请求。如果在同一聊天中切换账号，客户端仍可能
+  随本轮请求把之前的消息发给新账号。
 
 - **scope 隔离** —— 哈希链按 `H(账号, agent_mode, system prompt)` 命名空间
   隔离：换账号、换模型或改 system prompt，都会透明地新建 thread，而不是续接到

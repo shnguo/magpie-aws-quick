@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Outpost } from '../lib/outpost.mjs'
 import { startChatClient, readChunks } from './helpers/chat-client.mjs'
+import { startFakeQuick } from './helpers/fake-quick.mjs'
 
 const user = content => ({ role: 'user', content })
 const assistant = content => ({ role: 'assistant', content })
@@ -118,8 +120,8 @@ test('the same gateway ID cannot cross Quick agents, and effort still reaches th
   assert.equal(b.payload.thinking_effort, 'high')
 })
 
-test('a token refresh for a known Quick actor preserves the proxy session', async t => {
-  const { chat, fake, outpostMgr } = await startChatClient(t, 'http', () => complete('Account answer.'))
+for (const client of ['plugin', 'http']) test(client + ' preserves a known user’s session across token refreshes', async t => {
+  const { chat, fake, outpostMgr } = await startChatClient(t, client, () => complete('Account answer.'))
   const outpost = await outpostMgr.ensure()
   const original = outpost.session
   let login = 'first'
@@ -132,11 +134,11 @@ test('a token refresh for a known Quick actor preserves the proxy session', asyn
   assert.equal(fake.state.connections, 1)
 })
 
-test('a quota error follows the proxy account across switches with the same session header', async t => {
+for (const client of ['plugin', 'http']) test(client + ' keeps quota errors with the account across switches with the same session header', async t => {
   let account = 'A'
-  const { chat, fake, outpostMgr } = await startChatClient(t, 'http', () => account === 'A'
+  const { chat, fake, outpostMgr } = await startChatClient(t, client, () => account === 'A'
     ? [{ type: 'error', payload: { code: 'usage_limit' } }]
-    : complete('Other account.'), { identity: t.name, fetchImpl: async () => Response.json({}) })
+    : complete('Other account.'), { identity: t.name, identityKey: t.name, fetchImpl: async () => Response.json({}) })
   const outpost = await outpostMgr.ensure()
   const original = outpost.session
   outpost.session = async () => ({ ...await original(), actor_arn: account })
@@ -149,16 +151,97 @@ test('a quota error follows the proxy account across switches with the same sess
   assert.equal(fake.state.userMessages.length, 2)
 })
 
-test('a tenant without an actor ID cannot resume a previous login on the same proxy', async t => {
-  const { chat, fake, outpostMgr } = await startChatClient(t, 'http', () => complete('Account answer.'))
+for (const client of ['plugin', 'http']) test(client + ' isolates logins with a missing or blank actor ID in one tenant', async t => {
+  for (const actor of [undefined, ' ']) {
+    const { chat, fake, outpostMgr } = await startChatClient(t, client, () => complete('Account answer.'))
+    const outpost = await outpostMgr.ensure()
+    const original = outpost.session
+    let login = 'fixture-login-one'
+    outpost.session = async () => ({ ...await original(), provider: 'social', aws_account_id: 'tenant', actor_arn: actor, id_token: login })
+    const first = await send(chat, opening)
+    login = 'fixture-login-two'
+    await send(chat, compact(first))
+    const [a, b] = fake.state.userMessages
+    assert.notEqual(a.threadId, b.threadId)
+    assert.equal(fake.state.connections, 2)
+  }
+})
+
+for (const stream of [false, true]) for (const known of [true, false]) {
+  test('plugin routes a tool result to the active login, actor=' + known + ', stream=' + stream, async t => {
+    for (const attach of [undefined, false, true]) {
+      const options = { identityKey: 'aws-quick-local', attachOversizedResultsOnReuse: attach }
+      const lookup = '<tool_call>{"name":"lookup_card","arguments":{"card_id":"R-18"}}</tool_call>'
+      const { chat, fake: a, outpostMgr } = await startChatClient(t, 'plugin', () => complete(lookup), options)
+      const b = await startFakeQuick({ script: () => complete('Received.') })
+      t.after(() => b.close())
+      const outpost = await outpostMgr.ensure()
+      let login = 'A'
+      outpost.session = async () => ({
+        ws_host: login === 'A' ? a.wsHost : b.wsHost, id_token: 'fixture-' + login,
+        provider: 'social', aws_account_id: 'tenant', actor_arn: known ? login : '',
+      })
+      const fields = { stream, tools: [{ name: 'lookup_card', parameters: {
+        type: 'object', properties: { card_id: { type: 'string' } },
+      } }] }
+      const hdr = { ...headers, 'x-magpie-caller-agent': 'codex' }
+      const question = user('Look up card R-18.')
+      const first = await send(chat, [question], fields, hdr)
+      const result = { role: 'tool', tool_call_id: first.tool_calls[0].id, content: 'Synthetic card result' }
+      login = 'B'
+      await send(chat, [question, first, result], fields, hdr)
+      assert.equal(a.state.userMessages.length, 1)
+      assert.equal(b.state.userMessages.length, 1)
+      assert.match(b.state.userMessages[0].payload.text, /Synthetic card result/)
+      assert.notEqual(a.state.userMessages[0].threadId, b.state.userMessages[0].threadId)
+      login = 'A'
+      await send(chat, [question, first, result], fields, hdr)
+      assert.equal(a.state.userMessages[1].threadId, a.state.userMessages[0].threadId)
+    }
+  })
+}
+
+for (const client of ['plugin', 'http']) {
+  test(client + ' checks the desktop login even with an unexpired outpost session', async t => {
+    const { chat, fake, outpostMgr } = await startChatClient(t, client, () => complete('Account answer.'))
+    const outpost = new Outpost()
+    outpostMgr.ensure = outpost.ensure = async () => outpost
+    outpost.outpostId = async () => 'device'
+    let login = 'A'
+    outpost._fetch = async path => {
+      assert.equal(path, '/auth/sncs-session')
+      if (!login) return { ok: false, status: 401 }
+      return { ok: true, data: {
+        ws_host: fake.wsHost, actor_arn: login, id_token: 'token-' + login,
+        usable_until: Math.floor(Date.now() / 1000) + 3600,
+      } }
+    }
+    const reply = await send(chat, opening)
+    login = 'B'
+    await send(chat, compact(reply))
+    const [a, b] = fake.state.userMessages
+    assert.notEqual(a.threadId, b.threadId)
+    assert.deepEqual(fake.state.sessionConnects.map(s => s.actor_id), ['A', 'B'])
+    login = ''
+    assert.equal((await chat({ messages: opening }, headers)).status, 401)
+    assert.equal(fake.state.userMessages.length, 2)
+  })
+}
+
+test('plugin never falls back to a warm socket when login verification fails', async t => {
+  const { chat, fake, outpostMgr } = await startChatClient(t, 'plugin', () => complete('Account answer.'))
   const outpost = await outpostMgr.ensure()
   const original = outpost.session
-  let login = 'fixture-login-one'
-  outpost.session = async () => ({ ...await original(), provider: 'social', aws_account_id: 'tenant', id_token: login })
-  const first = await send(chat, opening)
-  login = 'fixture-login-two'
-  await send(chat, compact(first))
+  const reply = await send(chat, opening)
+  outpost.session = async () => { throw Object.assign(new Error('offline'), { status: 503 }) }
+  assert.equal((await chat({ messages: compact(reply) }, headers)).status, 503)
+  for (const missing of [{ id_token: '' }, { ws_host: '' }]) {
+    outpost.session = async () => ({ ...await original(), ...missing })
+    assert.equal((await chat({ messages: compact(reply) }, headers)).status, 401)
+  }
+  assert.equal(fake.state.userMessages.length, 1)
+  outpost.session = original
+  await send(chat, compact(reply))
   const [a, b] = fake.state.userMessages
-  assert.notEqual(a.threadId, b.threadId)
-  assert.equal(fake.state.connections, 2)
+  assert.equal(a.threadId, b.threadId)
 })

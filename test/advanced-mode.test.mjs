@@ -57,7 +57,7 @@ test('the provider fetch keeps anonymous and shared local login keys separate ac
       const { outpostMgr, fake, sessions } = await startChatFixture(t, { script: () => [answer], settings: () => setting(enabled) })
       const outpost = await outpostMgr.ensure()
       const session = await outpost.session()
-      outpost.session = async () => ({ ...session, provider: 'social', aws_account_id: 'shared-tenant' })
+      outpost.session = async () => ({ ...session, provider: 'social', aws_account_id: 'shared-tenant', actor_arn: identityKey ? ' ' : undefined })
       const quick = _internal.makeFetch(outpostMgr, { identityKey }, sessions)
       const r = await quick('http://quick.test/v1/chat/completions', { method: 'POST', body: JSON.stringify(requestBody) })
       assert.equal((await r.json()).model, enabled ? requestBody.model : 'smart')
@@ -65,6 +65,23 @@ test('the provider fetch keeps anonymous and shared local login keys separate ac
       assert.equal(fake.state.settingsRequests.length, 1)
     }
   }
+})
+
+test('a new login without an actor on the same outpost gets its own Advanced settings', async t => {
+  let login = 'lite'
+  const { outpostMgr, fake, sessions } = await startChatFixture(t, {
+    script: () => [answer], settings: () => setting(login === 'full'),
+  })
+  const outpost = await outpostMgr.ensure()
+  const session = await outpost.session()
+  outpost.session = async () => ({ ...session, aws_account_id: 'shared-tenant', id_token: login })
+  const quick = _internal.makeFetch(outpostMgr, { identityKey: 'aws-quick-local' }, sessions)
+  for (login of ['lite', 'full', 'full']) {
+    const r = await quick('http://quick.test/v1/chat/completions', { method: 'POST', body: JSON.stringify(requestBody) })
+    assert.equal(r.status, 200)
+  }
+  assert.deepEqual(modes(fake), ['smart', 'advanced', 'advanced'])
+  assert.equal(fake.state.settingsRequests.length, 2)
 })
 
 for (const quota of [false, true]) {

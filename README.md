@@ -92,9 +92,15 @@ continuations through three tiers, most precise first:
   X-Session-Affinity, X-Client-Request-ID, X-Thread-ID and X-Conversation-ID
   in order, using the first nonblank value.
   A tool result must answer a call from that thread. For a text follow-up, the
-  last assistant reply must identify the thread unambiguously. The proxy
-  separates Quick accounts. If Quick supplies no actor ID, a token change
-  starts a fresh thread.
+  last assistant reply must identify the thread unambiguously.
+
+- **Account switches** — The plugin and standalone proxy check the current Quick
+  login before each turn, regardless of tool result attachment settings.
+  Accounts use separate connections and cached thread IDs. A token refresh
+  keeps the thread when Quick identifies the same user. Without a user ID, a
+  token change starts a new connection and thread. A failed login check stops
+  the request. If you switch accounts in the same chat, the client can still
+  send earlier messages to the new account as part of the request.
 
 - **Scope isolation** — the chain is namespaced by
   `H(account, agent_mode, system prompt)`: switching accounts, models or

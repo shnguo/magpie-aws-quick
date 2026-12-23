@@ -23,7 +23,7 @@ import { createOutpostManager } from '../lib/outpost.mjs'
 import { createSessionStore, sessionKeyFromHeaders, SESSION_DEFAULTS } from '../lib/sessions.mjs'
 
 export function createProxyServer({ options = {}, token = '', outpostMgr, sessions } = {}) {
-  const handlerOptions = { ...options, bindProxyAccount: true, diagnosticLog: options.log ?? (line => console.error(line)) }
+  const handlerOptions = { ...options, accountPrefix: options.identity || 'local', diagnosticLog: options.log ?? (line => console.error(line)) }
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://local')

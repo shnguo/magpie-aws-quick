@@ -52,7 +52,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createOutpostManager } from './lib/outpost.mjs'
 import { handleChatCompletions, handleModels } from './lib/handler.mjs'
-import { createSessionStore, quickAccount, sessionKeyFromHeaders, SESSION_DEFAULTS } from './lib/sessions.mjs'
+import { createSessionStore, sessionKeyFromHeaders, SESSION_DEFAULTS } from './lib/sessions.mjs'
 import { MODELS } from './lib/translate.mjs'
 import {
   createSessionStore as createOAuthStore, createDirectBackend,
@@ -107,19 +107,6 @@ function headerOf(input, init, name) {
   }
 }
 
-/** Keep the persisted thread scope compatible and isolate account settings for anonymous connections. */
-async function identitiesFor(outpost, key) {
-  let session
-  try { session = await outpost.session() } catch {}
-  const who = quickAccount(session)
-  const prefix = key || 'aws-quick'
-  const identity = who ? prefix + '|' + who : prefix
-  // Local sign-ins share a provider key. A tenant or AWS account can also
-  // cover several users. Only share their settings when the actor is known.
-  const knownAccount = session?.actor_arn || (key && key !== 'aws-quick-local')
-  return { identity, sessionAccount: session && who, entitlementAccount: knownAccount ? identity : outpost, actorArn: session?.actor_arn }
-}
-
 function makeFetch(outpostMgr, opts, sessions) {
   return async function quickFetch(input, init) {
     const url = requestUrl(input)
@@ -139,18 +126,15 @@ function makeFetch(outpostMgr, opts, sessions) {
     } catch {
       return new Response(JSON.stringify({ error: { message: 'request body must be JSON', type: 'invalid_request_error' } }), { status: 400, headers: { 'content-type': 'application/json' } })
     }
-    const outpost = await outpostMgr.ensure().catch((e) => ({ __err: e }))
-    if (outpost?.__err) {
-      const e = outpost.__err
-      return new Response(JSON.stringify({ error: { message: e?.message ?? String(e), type: 'api_error', code: 503 } }), { status: 503, headers: { 'content-type': 'application/json' } })
-    }
-    const identities = await identitiesFor(outpost, opts.identityKey)
     const sessionKey = sessionKeyFromHeaders(name => headerOf(input, init, name))
     return handleChatCompletions({
       body,
       outpostMgr,
       sessions,
-      options: { ...opts, ...identities, sessionKey, callerAgent: headerOf(input, init, 'x-magpie-caller-agent') },
+      options: {
+        ...opts, accountPrefix: opts.identityKey || 'aws-quick',
+        sessionKey, callerAgent: headerOf(input, init, 'x-magpie-caller-agent'),
+      },
       effortHeader: headerOf(input, init, 'x-magpie-effort'),
       signal: init?.signal ?? (input instanceof Request ? input.signal : undefined),
     })

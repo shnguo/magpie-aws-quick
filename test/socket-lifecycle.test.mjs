@@ -28,7 +28,7 @@ for (const client of ['plugin', 'http']) {
   })
 
   test(client + ' ignores a stale device lookup after switching accounts', { timeout: 5000 }, async t => {
-    const { fake, chat, outpostMgr } = await startChatClient(t, client, defaultScript, { attachOversizedResultsOnReuse: true })
+    const { fake, chat, outpostMgr } = await startChatClient(t, client, defaultScript)
     const outpost = await outpostMgr.ensure()
     const session = outpost.session
     const entered = Promise.withResolvers()
