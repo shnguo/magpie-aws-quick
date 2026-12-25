@@ -177,7 +177,7 @@ export const AwsQuickAuthPlugin = async (input, options) => {
       const store = createOAuthStore({ dir: opts.sessionDir })
       const backend = createDirectBackend({
         load: () => store.get(key),
-        persist: (s) => store.set(key, s),
+        renew: (s, fetchImpl) => store.renew(key, s, fetchImpl),
         deviceId: stableDeviceId ? oauthDeviceId(store, key) : undefined,
         fetchImpl: opts.fetchImpl,
         log: opts.log,
@@ -200,8 +200,9 @@ export const AwsQuickAuthPlugin = async (input, options) => {
     const store = createOAuthStore({ dir: opts.sessionDir })
     const key = keyForSession(sess)
     // Re-login to the same account keeps its device id; a new account gets one.
-    const prev = store.get(key)?.device_id
-    store.set(key, { ...sess, device_id: isDeviceId(prev) ? prev : sess.device_id || randomUUID() })
+    store.update(key, prev => ({
+      ...sess, device_id: isDeviceId(prev?.device_id) ? prev.device_id : sess.device_id || randomUUID(),
+    }))
     const id = accountIdentity(sess, key)
     return { type: 'success', key, ...(id.accountId ? { accountId: id.accountId } : {}), metadata: { mode: 'oauth', ...id.metadata } }
   }
