@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Outpost } from '../lib/outpost.mjs'
 import { startChatClient, readChunks } from './helpers/chat-client.mjs'
+import { startChatFixture } from './helpers/chat-fixture.mjs'
 import { startFakeQuick } from './helpers/fake-quick.mjs'
 
 const user = content => ({ role: 'user', content })
@@ -66,6 +67,50 @@ test('the proxy chooses the first nonblank session header and never retains it f
     const [start, end] = fake.state.userMessages.slice(-2)
     assert.equal(start.threadId === end.threadId, same, label)
   }
+})
+
+for (const stream of [false, true]) {
+  test('configured proxy keys and session headers use the same complete ID, stream=' + stream, async t => {
+    const prefix = 'X'.repeat(128)
+    const id = prefix + '-one'
+    for (const [key, header, expected] of [
+      [id, id, true],
+      [id, prefix, false],
+      [id, prefix + '-two', false],
+      ['  ' + prefix + '  ', prefix, true],
+      ['   ', undefined, false],
+      ['fallback', undefined, true],
+    ]) {
+      const { chat, fake } = await startChatClient(t, 'http', () => complete('Original reply.'), { sessionKey: key })
+      const first = await send(chat, opening, { stream }, {})
+      await send(chat, compact(first), { stream }, header ? { 'x-magpie-session': header } : {})
+      const [a, b] = fake.state.userMessages
+      assert.equal(a.threadId === b.threadId, expected, 'header ' + header)
+    }
+  })
+
+  test('direct handler keys keep distinct suffixes and ignore whitespace, stream=' + stream, async t => {
+    const prefix = 'Z'.repeat(128)
+    for (const [a, b, expected] of [
+      [prefix + 'a', prefix + 'b', false],
+      [prefix, prefix + 'a', false],
+      ['  short ', 'short', true],
+      ['  ', '  ', false],
+    ]) {
+      const { request, fake } = await startChatFixture(t, { script: () => complete('Original reply.') })
+      const first = await send(request, opening, { stream }, { sessionKey: a })
+      await send(request, compact(first), { stream }, { sessionKey: b })
+      const [initial, next] = fake.state.userMessages
+      assert.equal(initial.threadId === next.threadId, expected)
+    }
+  })
+}
+
+test('a configured plugin-wide key cannot join headerless conversations', async t => {
+  const { chat, fake } = await startChatClient(t, 'plugin', () => complete('Original reply.'), { sessionKey: 'static' })
+  const first = await send(chat, opening, {}, {})
+  await send(chat, compact(first), {}, {})
+  assert.notEqual(fake.state.userMessages[0].threadId, fake.state.userMessages[1].threadId)
 })
 
 test('proxy session IDs cannot override reply, image, mode, instruction or tool boundaries', async t => {
