@@ -219,3 +219,55 @@ test('an unreadable store remains intact and does not cause a sign-in failure', 
   assert.equal((await f.usage()).signIn, undefined)
   assert.equal(f.grants.length, 0)
 })
+
+for (const stream of [false, true]) {
+  test('a rejected current grant asks only that account to sign in again, stream=' + stream, async t => {
+    const f = await fixture(t, rejected)
+    const entry = f.store.get('one')
+    const other = { ...f.store.get('two'), usable_until: now() + 3600 }
+    f.store.set('two', other)
+    const res = await f.chat(stream)
+    assert.equal(res.status, 401)
+    assert.equal(res.headers.get('x-magpie-sign-in'), 'expired')
+    const { error } = await res.json()
+    assert.equal(error.type, 'authentication_error')
+    assert.match(error.message, /sign in again/i)
+    assert.doesNotMatch(error.message, /private provider detail|fixture-secret|refresh-one/)
+    const usage = await f.usage()
+    assert.equal(usage.signIn, 'expired')
+    assert.doesNotMatch(usage.error, /private provider detail|fixture-secret|refresh-one/)
+    assert.equal((await f.usage('two')).signIn, 'kept')
+    assert.equal(f.server.state.userMessages.length, 0)
+    assert.deepEqual(f.store.get('one'), entry)
+    assert.deepEqual(f.store.get('two'), other)
+    // Replacing the failed login must recover without reloading the plugin.
+    f.store.set('one', { ...entry, jwt: 'signed-in-again', usable_until: now() + 3600 })
+    assert.match(await (await f.chat(stream)).text(), /Done\./)
+    assert.equal(f.server.state.userMessages.length, 1)
+    assert.equal(f.grants.length, 2)
+  })
+}
+
+for (const [label, response, status] of [
+  ['other request error', () => Response.json({ error: 'invalid_request', error_description: 'private invalid_grant' }, { status: 400 }), 400],
+  ['non-JSON error', () => new Response('private invalid_grant', { status: 400 }), 400],
+  ['temporary failure', () => Response.json({ error: 'invalid_grant', error_description: 'private' }, { status: 503 }), 503],
+  ['malformed success', () => Response.json({ detail: 'private' }), 502],
+]) {
+  test('refresh ' + label + ' preserves the login and permits a later retry', async t => {
+    const f = await fixture(t, n => n <= 2 ? response() : renewed())
+    const saved = f.store.get('one')
+    const res = await f.chat()
+    assert.equal(res.status, status)
+    assert.equal(res.headers.get('x-magpie-sign-in'), null)
+    const { error } = await res.json()
+    assert.notEqual(error.type, 'authentication_error')
+    const usage = await f.usage()
+    assert.equal(usage.signIn, undefined)
+    assert.doesNotMatch(error.message + usage.error, /private|sign in again|refresh-one/i)
+    assert.deepEqual(f.store.get('one'), saved)
+    assert.equal(f.server.state.userMessages.length, 0)
+    assert.equal((await f.chat()).status, 200)
+    assert.equal(f.grants.length, 3)
+  })
+}

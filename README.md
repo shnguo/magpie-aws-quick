@@ -93,6 +93,9 @@ continuations through three tiers, most precise first:
   in order, using the first nonblank value.
   A tool result must answer a call from that thread. For a text follow-up, the
   last assistant reply must identify the thread unambiguously.
+  If you supply sessionKey directly to the handler or HTTP proxy, it follows
+  the same rules as a header. Surrounding whitespace is trimmed, blank IDs
+  are ignored, and IDs longer than 128 characters are hashed in full.
 
 - **Account switches** — The plugin and standalone proxy check the current Quick
   login before each turn, regardless of tool result attachment settings.
@@ -298,6 +301,14 @@ when calling magpie.exe directly.
   an empty value.
 
 ## FAQ
+
+**Why does Magpie ask me to sign in again if Quick renews automatically?**
+Chat and usage checks renew a saved browser login on demand when its token
+has two minutes or less remaining. They coordinate renewals for the same
+login and keep a newer sign-in if one arrives during a refresh.
+If Quick rejects the current refresh token, chat returns HTTP 401 and the
+usage check flags that account as expired. Sign in again for the affected
+account in Magpie. A temporary service error leaves the login available for retry.
 
 **After signing in to a second account, the first one stopped working.**
 You most likely signed out of the first account in the same browser before
